@@ -18,12 +18,15 @@ import { PetsScreen } from '../screens/PetsScreen';
 import { ScanScreen } from '../screens/ScanScreen';
 import { HumanFoodResultScreen } from '../screens/HumanFoodResultScreen';
 import { LabelResultScreen } from '../screens/LabelResultScreen';
+import { EmergencyInfoScreen } from '../screens/EmergencyInfoScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
 const MainTabsNavigator: React.FC = () => {
+  const { defaultScanMode } = useApp();
+
   return (
     <Tab.Navigator
       screenOptions={{ headerShown: false }}
@@ -33,7 +36,7 @@ const MainTabsNavigator: React.FC = () => {
           onPressScan={() => {
             const parent = props.navigation.getParent();
             if (parent) {
-              parent.navigate('Scan', { mode: 'human' });
+              parent.navigate('Scan', { mode: defaultScanMode });
             }
           }}
         />
@@ -91,6 +94,7 @@ export const AppNavigator: React.FC = () => {
         component={HumanFoodResultScreen}
       />
       <Stack.Screen name="LabelResult" component={LabelResultScreen} />
+      <Stack.Screen name="EmergencyInfo" component={EmergencyInfoScreen} />
       <Stack.Screen name="Settings" component={SettingsScreen} />
     </Stack.Navigator>
   );

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Alert,
   Pressable,
@@ -14,8 +14,9 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { useApp } from '../context/AppContext';
+import { PetProfileModal } from '../components/PetProfileModal';
 import {
-  formatWeight,
+  PetProfile,
   getAgeStageLabel,
   getSpeciesEmoji,
   getSpeciesLabel,
@@ -27,16 +28,47 @@ type Props = CompositeScreenProps<
   NativeStackScreenProps<RootStackParamList>
 >;
 
+function formatWeightCap(weight: number, unit: 'lbs' | 'kg'): string {
+  const num = Number.isInteger(weight)
+    ? String(weight)
+    : weight.toFixed(1).replace(/\.0$/, '');
+  return `${num} ${unit === 'lbs' ? 'Lbs' : 'kg'}`;
+}
+
 export const PetsScreen: React.FC<Props> = ({ navigation }) => {
-  const { pets, activePet, isPro, setActivePet, deletePet } = useApp();
+  const {
+    pets,
+    activePet,
+    isPro,
+    defaultWeightUnit,
+    setActivePet,
+    addPet,
+    updatePet,
+    deletePet,
+  } = useApp();
+
   const displayPets = pets.length > 0 ? pets : [activePet];
 
-  const handleAddPet = () => {
+  const [modalVisible, setModalVisible] = useState(false);
+  const [modalMode, setModalMode] = useState<'add' | 'edit'>('edit');
+  const [editingPet, setEditingPet] = useState<PetProfile | undefined>(
+    undefined
+  );
+
+  const handleOpenAdd = () => {
     if (pets.length >= 1 && !isPro) {
       navigation.navigate('Paywall');
       return;
     }
-    navigation.navigate('OnboardingPetSpecies', { mode: 'add' });
+    setModalMode('add');
+    setEditingPet(undefined);
+    setModalVisible(true);
+  };
+
+  const handleOpenEdit = (pet: PetProfile) => {
+    setModalMode('edit');
+    setEditingPet(pet);
+    setModalVisible(true);
   };
 
   const handleDelete = (petId: string, petName: string) => {
@@ -68,25 +100,27 @@ export const PetsScreen: React.FC<Props> = ({ navigation }) => {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
-          <Text style={styles.title}>Pets</Text>
+          <Text style={styles.title}>My Pets</Text>
           <Pressable
-            onPress={handleAddPet}
+            onPress={handleOpenAdd}
             style={({ pressed }) => [
               styles.addPill,
-              pressed && { opacity: 0.85 },
+              pressed && { opacity: 0.88 },
             ]}
+            accessibilityRole="button"
+            accessibilityLabel="Add Pet"
           >
-            <Ionicons name="add" size={18} color={COLORS.white} />
-            <Text style={styles.addPillText}>Add Pet</Text>
+            <Text style={styles.addPillText}>+ Add Pet</Text>
           </Pressable>
         </View>
 
         <View style={styles.list}>
           {displayPets.map((pet) => {
             const isActive = pet.id === activePet.id;
-            const visibleAllergies = pet.allergies.filter(
-              (a) => a !== 'None / Not Sure'
-            );
+            const allergyCount = pet.allergies.filter(
+              (a) => a.trim().toLowerCase() !== 'none / not sure'
+            ).length;
+
             return (
               <Pressable
                 key={pet.id}
@@ -100,100 +134,75 @@ export const PetsScreen: React.FC<Props> = ({ navigation }) => {
                     </Text>
                   </View>
                   <View style={styles.info}>
-                    <View style={styles.nameRow}>
-                      <Text style={styles.name}>{pet.name}</Text>
-                      {isActive && (
-                        <View style={styles.activeBadge}>
-                          <Text style={styles.activeBadgeText}>ACTIVE</Text>
-                        </View>
-                      )}
-                    </View>
+                    <Text style={styles.name}>{pet.name}</Text>
                     <Text style={styles.meta}>
                       {getSpeciesLabel(pet.species)} •{' '}
                       {getAgeStageLabel(pet.ageStage, pet.species)} •{' '}
-                      {formatWeight(pet.weight, pet.weightUnit)}
-                      {pet.breed ? ` • ${pet.breed}` : ''}
+                      {formatWeightCap(pet.weight, pet.weightUnit)}
+                    </Text>
+                    <Text style={styles.allergiesMeta}>
+                      {allergyCount === 0
+                        ? 'No allergies tracked'
+                        : `${allergyCount} ${
+                            allergyCount === 1 ? 'allergy' : 'allergies'
+                          } tracked`}
                     </Text>
                   </View>
-                </View>
-
-                <View style={styles.tagsWrap}>
-                  {visibleAllergies.length > 0 ? (
-                    visibleAllergies.map((a) => (
-                      <View key={a} style={styles.allergyTag}>
-                        <Text style={styles.allergyText}>⚠ {a}</Text>
-                      </View>
-                    ))
-                  ) : (
-                    <View style={styles.cleanTag}>
-                      <Text style={styles.cleanText}>No allergies listed</Text>
+                  {isActive && (
+                    <View style={styles.activeBadge}>
+                      <Text style={styles.activeBadgeText}>Active</Text>
                     </View>
                   )}
-                  {pet.tags.map((t) => (
-                    <View key={t} style={styles.healthTag}>
-                      <Text style={styles.healthText}>{t}</Text>
-                    </View>
-                  ))}
                 </View>
 
                 <View style={styles.cardActions}>
                   <Pressable
-                    onPress={() =>
-                      navigation.navigate('OnboardingPetSpecies', {
-                        mode: 'edit',
-                        editPetId: pet.id,
-                      })
-                    }
-                    style={styles.actionBtn}
+                    onPress={() => handleOpenEdit(pet)}
+                    style={({ pressed }) => [
+                      styles.editBtn,
+                      pressed && { opacity: 0.82 },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit ${pet.name}`}
+                  >
+                    <Text style={styles.editBtnText}>Edit</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => handleDelete(pet.id, pet.name)}
+                    style={({ pressed }) => [
+                      styles.deleteSquare,
+                      pressed && { opacity: 0.8 },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete ${pet.name}`}
                   >
                     <Ionicons
-                      name="create-outline"
-                      size={16}
-                      color={COLORS.text}
+                      name="trash-outline"
+                      size={18}
+                      color={COLORS.avoid}
                     />
-                    <Text style={styles.actionText}>Edit</Text>
                   </Pressable>
-                  {pets.length > 1 && (
-                    <Pressable
-                      onPress={() => handleDelete(pet.id, pet.name)}
-                      style={styles.actionBtnDanger}
-                    >
-                      <Ionicons
-                        name="trash-outline"
-                        size={16}
-                        color={COLORS.avoid}
-                      />
-                      <Text style={styles.actionTextDanger}>Remove</Text>
-                    </Pressable>
-                  )}
                 </View>
               </Pressable>
             );
           })}
         </View>
-
-        {!isPro && (
-          <Pressable
-            onPress={() => navigation.navigate('Paywall')}
-            style={styles.proCard}
-          >
-            <View style={styles.proIcon}>
-              <Ionicons name="sparkles" size={20} color={COLORS.primary} />
-            </View>
-            <View style={styles.proBody}>
-              <Text style={styles.proTitle}>Unlock Multi-Pet Profiles</Text>
-              <Text style={styles.proSub}>
-                Track dogs &amp; cats with custom allergies under ChewCheck Pro.
-              </Text>
-            </View>
-            <Ionicons
-              name="chevron-forward"
-              size={18}
-              color={COLORS.primaryDark}
-            />
-          </Pressable>
-        )}
       </ScrollView>
+
+      <PetProfileModal
+        visible={modalVisible}
+        mode={modalMode}
+        initialPet={editingPet}
+        defaultWeightUnit={defaultWeightUnit}
+        onClose={() => setModalVisible(false)}
+        onSave={(data) => {
+          if (modalMode === 'edit' && editingPet) {
+            updatePet(editingPet.id, data);
+          } else {
+            addPet(data, true);
+          }
+        }}
+      />
     </SafeAreaView>
   );
 };
@@ -205,14 +214,14 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 20,
-    paddingTop: 10,
+    paddingTop: 12,
     paddingBottom: 34,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 18,
   },
   title: {
     fontSize: 28,
@@ -221,22 +230,18 @@ const styles = StyleSheet.create({
     letterSpacing: -0.6,
   },
   addPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
     backgroundColor: COLORS.primary,
     borderRadius: RADII.pill,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingVertical: 9,
   },
   addPillText: {
-    fontSize: 13.5,
+    fontSize: 14,
     fontWeight: '700',
     color: COLORS.white,
   },
   list: {
-    gap: 12,
-    marginBottom: 16,
+    gap: 14,
   },
   card: {
     backgroundColor: COLORS.white,
@@ -244,7 +249,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     borderRadius: RADII.hero,
     padding: 16,
-    gap: 12,
+    gap: 14,
     ...SHADOWS.soft,
   },
   cardActive: {
@@ -253,155 +258,70 @@ const styles = StyleSheet.create({
   cardTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 13,
   },
   avatar: {
     width: 52,
     height: 52,
-    borderRadius: 26,
-    backgroundColor: COLORS.primarySoft,
-    borderWidth: 1.5,
-    borderColor: COLORS.primaryRing,
+    borderRadius: 15,
+    backgroundColor: COLORS.surfaceSubtle,
     alignItems: 'center',
     justifyContent: 'center',
   },
   emoji: {
-    fontSize: 26,
+    fontSize: 28,
   },
   info: {
     flex: 1,
-  },
-  nameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
   },
   name: {
     fontSize: 18,
     fontWeight: '800',
     color: COLORS.text,
   },
-  activeBadge: {
-    backgroundColor: COLORS.primaryPill,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  activeBadgeText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: COLORS.primaryDark,
-    letterSpacing: 0.5,
-  },
   meta: {
-    fontSize: 13,
+    fontSize: 13.5,
     color: COLORS.textSecondary,
     marginTop: 2,
   },
-  tagsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
+  allergiesMeta: {
+    fontSize: 12.5,
+    color: COLORS.textMuted,
+    marginTop: 2,
   },
-  allergyTag: {
-    backgroundColor: COLORS.avoidSoft,
-    borderWidth: 1,
-    borderColor: COLORS.avoidBorder,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  allergyText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.avoidText,
-  },
-  cleanTag: {
-    backgroundColor: COLORS.surfaceMuted,
-    borderRadius: RADII.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  cleanText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-  },
-  healthTag: {
+  activeBadge: {
     backgroundColor: COLORS.primarySoft,
     borderRadius: RADII.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
   },
-  healthText: {
-    fontSize: 12,
+  activeBadgeText: {
+    fontSize: 12.5,
     fontWeight: '700',
     color: COLORS.primaryDark,
   },
   cardActions: {
     flexDirection: 'row',
     gap: 10,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.surfaceMuted,
-    paddingTop: 10,
   },
-  actionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
+  editBtn: {
+    flex: 1,
     backgroundColor: COLORS.surfaceMuted,
     borderRadius: RADII.sm,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  actionText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.text,
-  },
-  actionBtnDanger: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: COLORS.avoidSoft,
-    borderRadius: RADII.sm,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  actionTextDanger: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.avoid,
-  },
-  proCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: COLORS.primarySoft,
-    borderWidth: 1,
-    borderColor: COLORS.primaryRing,
-    borderRadius: RADII.card,
-    padding: 15,
-  },
-  proIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: COLORS.white,
+    paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  proBody: {
-    flex: 1,
+  editBtnText: {
+    fontSize: 14.5,
+    fontWeight: '700',
+    color: COLORS.text,
   },
-  proTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: COLORS.primaryDark,
-  },
-  proSub: {
-    fontSize: 12.5,
-    color: COLORS.textSecondary,
-    marginTop: 2,
+  deleteSquare: {
+    width: 44,
+    backgroundColor: COLORS.avoidSoft,
+    borderRadius: RADII.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

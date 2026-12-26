@@ -41,5 +41,6 @@ export type RootStackParamList = {
     overrideSpecies?: PetSpecies;
   };
   LabelResult: { result: LabelAnalysisResult };
+  EmergencyInfo: { foodName?: string } | undefined;
   Settings: undefined;
 };

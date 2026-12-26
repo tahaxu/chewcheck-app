@@ -12,7 +12,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   PetProfile,
   PetSpecies,
-  formatWeight,
   getAgeStageLabel,
   getSpeciesEmoji,
   getSpeciesLabel,
@@ -30,6 +29,14 @@ interface PetSwitcherModalProps {
   allowSpeciesPreview?: boolean;
   previewSpecies?: PetSpecies | null;
   onSelectPreviewSpecies?: (species: PetSpecies | null) => void;
+}
+
+function formatWeightCap(weight: number, unit: 'lbs' | 'kg'): string {
+  const num = Number.isInteger(weight)
+    ? String(weight)
+    : weight.toFixed(1).replace(/\.0$/, '');
+  const label = unit === 'lbs' ? 'Lbs' : 'kg';
+  return `${num} ${label}`;
 }
 
 export const PetSwitcherModal: React.FC<PetSwitcherModalProps> = ({
@@ -59,14 +66,16 @@ export const PetSwitcherModal: React.FC<PetSwitcherModalProps> = ({
         <Pressable
           style={[
             styles.sheet,
-            { paddingBottom: Math.max(insets.bottom, 20) + 8 },
+            { paddingBottom: Math.max(insets.bottom, 18) + 8 },
           ]}
           onPress={() => undefined}
         >
           <View style={styles.handle} />
           <View style={styles.header}>
             <Text style={styles.title}>
-              {allowSpeciesPreview ? 'Check for Another Pet' : 'Switch Pet'}
+              {allowSpeciesPreview
+                ? 'Check for Another Pet'
+                : 'Switch Active Pet'}
             </Text>
             <Pressable
               onPress={onClose}
@@ -74,7 +83,7 @@ export const PetSwitcherModal: React.FC<PetSwitcherModalProps> = ({
               accessibilityRole="button"
               accessibilityLabel="Close"
             >
-              <Ionicons name="close" size={20} color={COLORS.textSecondary} />
+              <Ionicons name="close" size={19} color={COLORS.textSecondary} />
             </Pressable>
           </View>
 
@@ -95,7 +104,7 @@ export const PetSwitcherModal: React.FC<PetSwitcherModalProps> = ({
                   style={({ pressed }) => [
                     styles.petRow,
                     selected && styles.petRowActive,
-                    pressed && { opacity: 0.85 },
+                    pressed && { opacity: 0.88 },
                   ]}
                 >
                   <View style={styles.emojiCircle}>
@@ -108,15 +117,13 @@ export const PetSwitcherModal: React.FC<PetSwitcherModalProps> = ({
                     <Text style={styles.petMeta}>
                       {getSpeciesLabel(pet.species)} •{' '}
                       {getAgeStageLabel(pet.ageStage, pet.species)} •{' '}
-                      {formatWeight(pet.weight, pet.weightUnit)}
+                      {formatWeightCap(pet.weight, pet.weightUnit)}
                     </Text>
                   </View>
                   {selected ? (
-                    <Ionicons
-                      name="checkmark-circle"
-                      size={24}
-                      color={COLORS.primary}
-                    />
+                    <View style={styles.activePill}>
+                      <Text style={styles.activePillText}>Active</Text>
+                    </View>
                   ) : (
                     <Ionicons
                       name="chevron-forward"
@@ -156,11 +163,9 @@ export const PetSwitcherModal: React.FC<PetSwitcherModalProps> = ({
                     </Text>
                   </View>
                   {previewSpecies === oppositeSpecies ? (
-                    <Ionicons
-                      name="checkmark-circle"
-                      size={24}
-                      color={COLORS.primary}
-                    />
+                    <View style={styles.activePill}>
+                      <Text style={styles.activePillText}>Active</Text>
+                    </View>
                   ) : (
                     <Ionicons
                       name="swap-horizontal"
@@ -183,8 +188,7 @@ export const PetSwitcherModal: React.FC<PetSwitcherModalProps> = ({
               pressed && { opacity: 0.9 },
             ]}
           >
-            <Ionicons name="add-circle-outline" size={20} color={COLORS.white} />
-            <Text style={styles.addBtnText}>Add Another Pet</Text>
+            <Text style={styles.addBtnText}>+ Add Pet</Text>
           </Pressable>
         </Pressable>
       </Pressable>
@@ -195,7 +199,7 @@ export const PetSwitcherModal: React.FC<PetSwitcherModalProps> = ({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: COLORS.overlay,
+    backgroundColor: 'rgba(15, 23, 42, 0.5)',
     justifyContent: 'flex-end',
   },
   sheet: {
@@ -204,21 +208,21 @@ const styles = StyleSheet.create({
     borderTopRightRadius: RADII.sheet,
     paddingHorizontal: 20,
     paddingTop: 10,
-    maxHeight: '78%',
+    maxHeight: '76%',
   },
   handle: {
     alignSelf: 'center',
     width: 40,
     height: 4,
     borderRadius: RADII.pill,
-    backgroundColor: COLORS.borderStrong,
+    backgroundColor: COLORS.border,
     marginBottom: 14,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 14,
+    marginBottom: 16,
   },
   title: {
     fontSize: 19,
@@ -234,28 +238,29 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   list: {
-    marginBottom: 14,
+    marginBottom: 12,
   },
   petRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.bg,
+    backgroundColor: COLORS.white,
     borderWidth: 1.5,
     borderColor: COLORS.border,
     borderRadius: RADII.card,
-    padding: 13,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
     marginBottom: 10,
     gap: 12,
   },
   petRowActive: {
     borderColor: COLORS.primary,
-    backgroundColor: COLORS.primarySoft,
+    backgroundColor: COLORS.white,
   },
   emojiCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: COLORS.white,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: COLORS.bg,
     alignItems: 'center',
     justifyContent: 'center',
     ...SHADOWS.soft,
@@ -279,6 +284,17 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     marginTop: 2,
   },
+  activePill: {
+    backgroundColor: COLORS.primary,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  activePillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.white,
+  },
   previewSection: {
     marginTop: 6,
   },
@@ -291,16 +307,14 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   addBtn: {
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
     backgroundColor: COLORS.primary,
     borderRadius: RADII.button,
-    paddingVertical: 15,
+    paddingVertical: 16,
   },
   addBtnText: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     color: COLORS.white,
   },

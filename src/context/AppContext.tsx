@@ -55,6 +55,7 @@ interface PersistedState {
   proPlan: ProPlan | null;
   isSimulatedPro: boolean;
   defaultWeightUnit: WeightUnit;
+  defaultScanMode: 'human' | 'label';
 }
 
 const INITIAL_PERSISTED: PersistedState = {
@@ -67,6 +68,7 @@ const INITIAL_PERSISTED: PersistedState = {
   proPlan: null,
   isSimulatedPro: false,
   defaultWeightUnit: 'lbs',
+  defaultScanMode: 'human',
 };
 
 function makeFavoriteKey(
@@ -101,6 +103,7 @@ interface AppContextValue {
   proPlan: ProPlan | null;
   isSimulatedPro: boolean;
   defaultWeightUnit: WeightUnit;
+  defaultScanMode: 'human' | 'label';
 
   completeOnboarding: (petInput: NewPetInput) => PetProfile;
   resetOnboarding: () => Promise<void>;
@@ -133,6 +136,7 @@ interface AppContextValue {
   ) => void;
 
   setDefaultWeightUnit: (unit: WeightUnit) => void;
+  setDefaultScanMode: (mode: 'human' | 'label') => void;
   activatePro: (plan: ProPlan, simulated: boolean) => void;
   restoreProStatus: () => Promise<{
     restored: boolean;
@@ -168,6 +172,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             proPlan: parsed.proPlan ?? null,
             isSimulatedPro: Boolean(parsed.isSimulatedPro),
             defaultWeightUnit: parsed.defaultWeightUnit === 'kg' ? 'kg' : 'lbs',
+            defaultScanMode:
+              parsed.defaultScanMode === 'label' ? 'label' : 'human',
           });
         }
       } catch {
@@ -464,6 +470,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     setState((prev) => ({ ...prev, defaultWeightUnit: unit }));
   }, []);
 
+  const setDefaultScanMode = useCallback((mode: 'human' | 'label') => {
+    setState((prev) => ({ ...prev, defaultScanMode: mode }));
+  }, []);
+
   const activatePro = useCallback((plan: ProPlan, simulated: boolean) => {
     setState((prev) => ({
       ...prev,
@@ -531,6 +541,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       proPlan: state.proPlan,
       isSimulatedPro: state.isSimulatedPro,
       defaultWeightUnit: state.defaultWeightUnit,
+      defaultScanMode: state.defaultScanMode,
       completeOnboarding,
       resetOnboarding,
       addPet,
@@ -545,6 +556,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       isFavorite,
       toggleFavorite,
       setDefaultWeightUnit,
+      setDefaultScanMode,
       activatePro,
       restoreProStatus,
     }),
@@ -566,6 +578,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       isFavorite,
       toggleFavorite,
       setDefaultWeightUnit,
+      setDefaultScanMode,
       activatePro,
       restoreProStatus,
     ]

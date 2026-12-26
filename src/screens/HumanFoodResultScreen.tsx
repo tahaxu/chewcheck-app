@@ -18,7 +18,6 @@ import {
   getHumanFoodById,
 } from '../data/foods';
 import { getPetIngredientById } from '../data/petIngredients';
-import { EmergencyVetModal } from '../components/EmergencyVetModal';
 import { PetSwitcherModal } from '../components/PetSwitcherModal';
 import {
   PetProfile,
@@ -51,7 +50,6 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
   const [previewSpecies, setPreviewSpecies] = useState<PetSpecies | null>(
     overrideSpecies ?? null
   );
-  const [emergencyOpen, setEmergencyOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
 
   const effectivePet = useMemo<PetProfile>(() => {
@@ -216,7 +214,9 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
         {/* Emergency Vet Info Button */}
         {(display.verdict === 'avoid' || display.verdict === 'caution') && (
           <Pressable
-            onPress={() => setEmergencyOpen(true)}
+            onPress={() =>
+              navigation.navigate('EmergencyInfo', { foodName: display.name })
+            }
             style={({ pressed }) => [
               styles.emergencyBtn,
               display.verdict === 'caution' && styles.emergencyBtnCaution,
@@ -319,13 +319,6 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
           General info only — not veterinary advice.
         </Text>
       </ScrollView>
-
-      <EmergencyVetModal
-        visible={emergencyOpen}
-        pet={effectivePet}
-        foodName={display.name}
-        onClose={() => setEmergencyOpen(false)}
-      />
 
       <PetSwitcherModal
         visible={switcherOpen}

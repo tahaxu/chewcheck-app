@@ -15,7 +15,6 @@ import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { formatRelativeTime, useApp } from '../context/AppContext';
 import { QUICK_CHECK_IDS, getHumanFoodById } from '../data/foods';
 import { PetSwitcherModal } from '../components/PetSwitcherModal';
-import { EmergencyVetModal } from '../components/EmergencyVetModal';
 import { getSpeciesEmoji } from '../types/chewcheck';
 import { COLORS, RADII, SHADOWS, VERDICT_META } from '../theme/theme';
 
@@ -35,7 +34,6 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   } = useApp();
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
-  const [emergencyOpen, setEmergencyOpen] = useState(false);
 
   const quickFoods = useMemo(
     () =>
@@ -190,7 +188,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
 
         {/* Emergency Vet Banner */}
         <Pressable
-          onPress={() => setEmergencyOpen(true)}
+          onPress={() => navigation.navigate('EmergencyInfo')}
           style={({ pressed }) => [
             styles.emergencyCard,
             pressed && { opacity: 0.88 },
@@ -296,12 +294,6 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
         onClose={() => setSwitcherOpen(false)}
         onSelectPet={(pet) => setActivePet(pet.id)}
         onAddPet={handleAddPet}
-      />
-
-      <EmergencyVetModal
-        visible={emergencyOpen}
-        pet={activePet}
-        onClose={() => setEmergencyOpen(false)}
       />
     </SafeAreaView>
   );
