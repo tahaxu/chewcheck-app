@@ -245,6 +245,10 @@ export const ko: Translations = {
   aiAuthError: 'AI 서비스 인증에 실패했습니다.',
   aiNetworkError: 'AI 네트워크 오류. 인터넷 연결을 확인하세요.',
   aiUnavailableError: 'AI 서비스가 일시적으로 중단되었습니다.',
+  aiRateLimitError:
+    'AI 요청이 너무 많습니다. 잠시 후 다시 시도하거나 오프라인 가이드를 이용해 주세요.',
+  aiPayloadTooLargeError:
+    '이미지 크기가 너무 큽니다. 더 작은 사진으로 다시 시도해 주세요.',
   aiUnreadableError: 'AI 응답을 읽을 수 없습니다.',
   aiOtherSpeciesNote: '{species} 특이 민감성은 수의사와 확인하세요.',
 

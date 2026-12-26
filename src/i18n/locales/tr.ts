@@ -266,6 +266,10 @@ export const tr: Translations = {
     'AI servisine bağlanılamadı. Lütfen internet bağlantınızı kontrol edin.',
   aiUnavailableError:
     'AI servisi geçici olarak kullanılamıyor. Lütfen biraz sonra tekrar deneyin.',
+  aiRateLimitError:
+    'Çok fazla AI isteği gönderildi. Lütfen kısa süre bekleyip tekrar deneyin veya çevrimdışı rehberi kullanın.',
+  aiPayloadTooLargeError:
+    'Bu görsel analiz için çok büyük. Lütfen daha yakın veya daha küçük bir fotoğraf deneyin.',
   aiUnreadableError:
     'AI okunamayan bir yanıt döndürdü. Lütfen tekrar deneyin.',
   aiOtherSpeciesNote:

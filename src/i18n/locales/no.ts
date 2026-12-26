@@ -248,6 +248,10 @@ export const no: Translations = {
   aiAuthError: 'AI-tjenesten kunne ikke autoriseres.',
   aiNetworkError: 'Nettverksfeil mot AI. Sjekk tilkoblingen.',
   aiUnavailableError: 'AI-tjenesten er midlertidig utilgjengelig.',
+  aiRateLimitError:
+    'For mange AI-forespørsler. Vent litt eller bruk offlineguiden.',
+  aiPayloadTooLargeError:
+    'Bildet er for stort. Prøv et mindre bilde.',
   aiUnreadableError: 'Uleselig AI-svar. Prøv igjen.',
   aiOtherSpeciesNote:
     'Sjekk artsspesifikk sensitivitet for {species} med veterinær.',

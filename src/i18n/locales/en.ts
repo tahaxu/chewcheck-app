@@ -263,6 +263,10 @@ export const en: Translations = {
     'Could not connect to AI service. Please check your internet connection.',
   aiUnavailableError:
     'AI service is temporarily unavailable. Please try again in a moment.',
+  aiRateLimitError:
+    'Too many AI requests right now. Please wait a moment and try again, or use the offline food guide.',
+  aiPayloadTooLargeError:
+    'This image is too large to analyze. Please try a closer or smaller photo.',
   aiUnreadableError: 'AI returned an unreadable response. Please try again.',
   aiOtherSpeciesNote:
     'Double-check specific {species} sensitivities with your veterinarian.',

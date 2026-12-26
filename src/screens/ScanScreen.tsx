@@ -35,6 +35,7 @@ import {
   analyzeLabelImageWithAI,
   getGeminiErrorMessage,
 } from '../services/geminiService';
+import { compressImageForProxy } from '../utils/imageCompression';
 import { FREE_FOOD_CHECK_LIMIT } from '../types/chewcheck';
 import { COLORS, RADII } from '../theme/theme';
 
@@ -68,6 +69,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const inFlightRef = useRef(false);
   const requestIdRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [foodQuery, setFoodQuery] = useState('');
@@ -84,6 +86,10 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const resetTransientState = useCallback(() => {
     requestIdRef.current += 1;
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
     inFlightRef.current = false;
     setBusy(false);
     setAnalyzing(false);
@@ -98,7 +104,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
       setAnalyzing(false);
       setAnalyzingUri(null);
       return () => {
-        // Leaving ScanScreen invalidates any in-flight AI request so it cannot consume quota or navigate later.
+        // Leaving ScanScreen aborts & invalidates any in-flight AI request so it cannot consume quota or navigate later.
         resetTransientState();
       };
     }, [resetTransientState])
@@ -160,29 +166,53 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   const runAiImageAnalysis = async (params: {
-    base64: string;
-    mimeType: string;
     uri?: string;
+    fallbackBase64?: string;
+    mimeType?: string;
     reqId: number;
   }) => {
     if (params.reqId !== requestIdRef.current) return;
     setAnalyzingUri(params.uri ?? null);
     setAnalyzing(true);
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     try {
+      const compressed = await compressImageForProxy(params.uri, {
+        maxDimension: mode === 'label' ? 1280 : 1024,
+        quality: mode === 'label' ? 0.72 : 0.6,
+        fallbackBase64: params.fallbackBase64,
+        fallbackMimeType: params.mimeType,
+      });
+      if (params.reqId !== requestIdRef.current) return;
+      if (!compressed.ok) {
+        showAlert({
+          title: t('errorTitle'),
+          message:
+            compressed.error === 'too_large'
+              ? t('aiPayloadTooLargeError')
+              : t('galleryReadError'),
+          tone: 'warning',
+        });
+        return;
+      }
+
       if (mode === 'human') {
         const res = await analyzeFoodImageWithAI({
-          base64: params.base64,
-          mimeType: params.mimeType,
+          base64: compressed.image.base64,
+          mimeType: compressed.image.mimeType,
           pet: activePet,
           language,
           t,
+          signal: controller.signal,
         });
         if (params.reqId !== requestIdRef.current) return;
         if (!res.ok) {
+          if (res.error.kind === 'aborted') return;
           showAlert({
             title: t('errorTitle'),
             message: getGeminiErrorMessage(res.error, t),
-            tone: 'danger',
+            tone: res.error.kind === 'rate_limited' ? 'warning' : 'danger',
           });
           return;
         }
@@ -198,6 +228,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
         saveAiFood(res.food);
         recordHumanFoodCheck(res.food, activePet, 'AI ANALYSIS', params.uri);
         requestIdRef.current += 1;
+        abortControllerRef.current = null;
         setAnalyzing(false);
         setAnalyzingUri(null);
         setBusy(false);
@@ -210,18 +241,20 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
         });
       } else {
         const res = await analyzeLabelImageWithAI({
-          base64: params.base64,
-          mimeType: params.mimeType,
+          base64: compressed.image.base64,
+          mimeType: compressed.image.mimeType,
           pet: activePet,
           language,
           t,
+          signal: controller.signal,
         });
         if (params.reqId !== requestIdRef.current) return;
         if (!res.ok) {
+          if (res.error.kind === 'aborted') return;
           showAlert({
             title: t('errorTitle'),
             message: getGeminiErrorMessage(res.error, t),
-            tone: 'danger',
+            tone: res.error.kind === 'rate_limited' ? 'warning' : 'danger',
           });
           return;
         }
@@ -250,6 +283,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
         consumeFoodCheck();
         recordLabelCheck(analyzed);
         requestIdRef.current += 1;
+        abortControllerRef.current = null;
         setAnalyzing(false);
         setAnalyzingUri(null);
         setBusy(false);
@@ -257,6 +291,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
       }
     } finally {
       if (params.reqId === requestIdRef.current) {
+        abortControllerRef.current = null;
         inFlightRef.current = false;
         setBusy(false);
         setAnalyzing(false);
@@ -293,11 +328,11 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
     const reqId = ++requestIdRef.current;
     try {
       const photo = await cameraRef.current?.takePictureAsync({
-        base64: true,
-        quality: 0.55,
+        base64: Platform.OS === 'web',
+        quality: 0.72,
       });
       if (reqId !== requestIdRef.current) return;
-      if (!photo?.base64) {
+      if (!photo?.uri && !photo?.base64) {
         inFlightRef.current = false;
         setBusy(false);
         showAlert({
@@ -308,9 +343,9 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
         return;
       }
       await runAiImageAnalysis({
-        base64: photo.base64,
-        mimeType: 'image/jpeg',
         uri: photo.uri,
+        fallbackBase64: photo.base64,
+        mimeType: 'image/jpeg',
         reqId,
       });
     } catch {
@@ -343,13 +378,13 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
       }
       const picked = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
-        base64: true,
-        quality: 0.55,
+        base64: Platform.OS === 'web',
+        quality: 0.75,
       });
       if (reqId !== requestIdRef.current) return;
       if (!picked.canceled && picked.assets?.length > 0) {
         const asset = picked.assets[0];
-        if (!asset.base64) {
+        if (!asset.uri && !asset.base64) {
           inFlightRef.current = false;
           setBusy(false);
           showAlert({
@@ -360,9 +395,9 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
           return;
         }
         await runAiImageAnalysis({
-          base64: asset.base64,
-          mimeType: asset.mimeType || 'image/jpeg',
           uri: asset.uri,
+          fallbackBase64: asset.base64 ?? undefined,
+          mimeType: asset.mimeType || 'image/jpeg',
           reqId,
         });
       } else {
@@ -439,22 +474,26 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
       return;
     }
 
-    // Fallback to AI text analysis for foods not in the offline database.
+    // Fallback to AI text analysis via proxy for foods not in the offline database.
     closeManualModal();
     setAnalyzing(true);
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     try {
       const res = await analyzeFoodTextWithAI({
         query,
         pet: activePet,
         language,
         t,
+        signal: controller.signal,
       });
       if (reqId !== requestIdRef.current) return;
       if (!res.ok) {
+        if (res.error.kind === 'aborted') return;
         showAlert({
           title: t('errorTitle'),
           message: getGeminiErrorMessage(res.error, t),
-          tone: 'danger',
+          tone: res.error.kind === 'rate_limited' ? 'warning' : 'danger',
         });
         return;
       }
@@ -471,6 +510,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
       saveAiFood(res.food);
       recordHumanFoodCheck(res.food, activePet, 'AI ANALYSIS');
       requestIdRef.current += 1;
+      abortControllerRef.current = null;
       setAnalyzing(false);
       setAnalyzingUri(null);
       setBusy(false);
@@ -482,6 +522,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
       });
     } finally {
       if (reqId === requestIdRef.current) {
+        abortControllerRef.current = null;
         inFlightRef.current = false;
         setBusy(false);
         setAnalyzing(false);

@@ -257,6 +257,10 @@ export const nl: Translations = {
   aiAuthError: 'AI-service kon niet worden geautoriseerd.',
   aiNetworkError: 'Netwerkfout met AI. Controleer je internet.',
   aiUnavailableError: 'AI-service tijdelijk onbereikbaar.',
+  aiRateLimitError:
+    'Te veel AI-verzoeken. Wacht even of gebruik de offline gids.',
+  aiPayloadTooLargeError:
+    'Deze afbeelding is te groot. Probeer een kleinere foto.',
   aiUnreadableError: 'Onleesbaar AI-antwoord. Probeer opnieuw.',
   aiOtherSpeciesNote:
     'Controleer specifieke gevoeligheden voor {species} met je dierenarts.',

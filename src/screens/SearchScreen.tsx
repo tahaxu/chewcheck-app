@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
-import { CompositeScreenProps } from '@react-navigation/native';
+import { CompositeScreenProps, useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
@@ -84,6 +84,21 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
     useState<BrowseCategory | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [aiSearching, setAiSearching] = useState(false);
+  const aiAbortRef = useRef<AbortController | null>(null);
+  const aiReqIdRef = useRef(0);
+
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        aiReqIdRef.current += 1;
+        if (aiAbortRef.current) {
+          aiAbortRef.current.abort();
+          aiAbortRef.current = null;
+        }
+        setAiSearching(false);
+      };
+    }, [])
+  );
 
   const routeInitialQuery = route.params?.initialQuery;
   const [prevRouteQuery, setPrevRouteQuery] = useState(routeInitialQuery);
@@ -235,6 +250,9 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
     if (!ensureSearchQuota()) return;
 
     Keyboard.dismiss();
+    const reqId = ++aiReqIdRef.current;
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
     setAiSearching(true);
     try {
       const res = await analyzeFoodTextWithAI({
@@ -242,12 +260,15 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
         pet: activePet,
         language,
         t,
+        signal: controller.signal,
       });
+      if (reqId !== aiReqIdRef.current) return;
       if (!res.ok) {
+        if (res.error.kind === 'aborted') return;
         showAlert({
           title: t('errorTitle'),
           message: getGeminiErrorMessage(res.error, t),
-          tone: 'danger',
+          tone: res.error.kind === 'rate_limited' ? 'warning' : 'danger',
         });
         return;
       }
@@ -262,6 +283,9 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
       consumeSearchQuery();
       saveAiFood(res.food);
       recordHumanFoodCheck(res.food, activePet, 'AI ANALYSIS');
+      aiReqIdRef.current += 1;
+      aiAbortRef.current = null;
+      setAiSearching(false);
       navigation.navigate('HumanFoodResult', {
         itemType: 'human_food',
         itemId: res.food.id,
@@ -269,7 +293,10 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
         aiFood: res.food,
       });
     } finally {
-      setAiSearching(false);
+      if (reqId === aiReqIdRef.current) {
+        aiAbortRef.current = null;
+        setAiSearching(false);
+      }
     }
   };
 

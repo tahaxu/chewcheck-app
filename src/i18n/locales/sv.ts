@@ -253,6 +253,10 @@ export const sv: Translations = {
   aiAuthError: 'AI-tjänsten kunde inte autentiseras.',
   aiNetworkError: 'Nätverksfel mot AI. Kontrollera anslutningen.',
   aiUnavailableError: 'AI-tjänsten är tillfälligt otillgänglig.',
+  aiRateLimitError:
+    'För många AI-förfrågningar. Vänta en stund eller använd offlineguiden.',
+  aiPayloadTooLargeError:
+    'Bilden är för stor. Prova en mindre bild.',
   aiUnreadableError: 'Oläsligt AI-svar. Försök igen.',
   aiOtherSpeciesNote:
     'Kontrollera artspecifik känslighet för {species} med veterinär.',

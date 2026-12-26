@@ -257,6 +257,8 @@ export interface Translations {
   aiAuthError: string;
   aiNetworkError: string;
   aiUnavailableError: string;
+  aiRateLimitError: string;
+  aiPayloadTooLargeError: string;
   aiUnreadableError: string;
   aiOtherSpeciesNote: string; // {species}
 

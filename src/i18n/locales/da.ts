@@ -250,6 +250,10 @@ export const da: Translations = {
   aiAuthError: 'AI-tjenesten kunne ikke godkendes.',
   aiNetworkError: 'Netværksfejl mod AI. Tjek forbindelsen.',
   aiUnavailableError: 'AI-tjenesten er midlertidigt nede.',
+  aiRateLimitError:
+    'For mange AI-forespørgsler. Vent et øjeblik eller brug offlineguiden.',
+  aiPayloadTooLargeError:
+    'Billedet er for stort. Prøv et mindre foto.',
   aiUnreadableError: 'Uforståeligt AI-svar. Prøv igen.',
   aiOtherSpeciesNote:
     'Tjek artsspecifik følsomhed for {species} med dyrlægen.',

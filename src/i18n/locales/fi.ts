@@ -250,6 +250,10 @@ export const fi: Translations = {
   aiAuthError: 'AI-palvelun valtuutus epäonnistui.',
   aiNetworkError: 'Verkkovirhe AI-palvelussa.',
   aiUnavailableError: 'AI-palvelu ei ole juuri nyt saatavilla.',
+  aiRateLimitError:
+    'Liikaa AI-pyyntöjä. Odota hetki tai käytä offline-opasta.',
+  aiPayloadTooLargeError:
+    'Kuva on liian suuri. Kokeile pienempää kuvaa.',
   aiUnreadableError: 'Lukematon AI-vastaus. Yritä uudelleen.',
   aiOtherSpeciesNote:
     'Tarkista lajin {species} herkkyydet eläinlääkäriltä.',

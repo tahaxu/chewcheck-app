@@ -245,6 +245,10 @@ export const ja: Translations = {
   aiAuthError: 'AIサービスの認証に失敗しました。',
   aiNetworkError: 'ネットワークエラー。接続を確認してください。',
   aiUnavailableError: 'AIサービスは一時的に利用できません。',
+  aiRateLimitError:
+    'AIリクエストが多すぎます。しばらくしてから再試行するか、オフラインガイドをご利用ください。',
+  aiPayloadTooLargeError:
+    '画像サイズが大きすぎます。小さめの写真でお試しください。',
   aiUnreadableError: 'AIの応答を読み取れませんでした。',
   aiOtherSpeciesNote: '{species}固有の注意点は獣医師にご確認ください。',
 

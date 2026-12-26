@@ -257,6 +257,10 @@ export const es: Translations = {
   aiAuthError: 'No se pudo autorizar el servicio IA ahora mismo.',
   aiNetworkError: 'Error de red con IA. Revisa tu conexión.',
   aiUnavailableError: 'Servicio IA temporalmente no disponible.',
+  aiRateLimitError:
+    'Demasiadas solicitudes de IA. Espera un momento o usa la guía sin conexión.',
+  aiPayloadTooLargeError:
+    'Esta imagen es demasiado grande. Prueba con una foto más pequeña.',
   aiUnreadableError: 'Respuesta IA ilegible. Inténtalo de nuevo.',
   aiOtherSpeciesNote:
     'Consulta sensibilidades específicas para {species} con tu veterinario.',

@@ -257,6 +257,10 @@ export const de: Translations = {
   aiAuthError: 'Der KI-Dienst konnte derzeit nicht autorisiert werden.',
   aiNetworkError: 'Keine Verbindung zum KI-Dienst. Bitte prüfe dein Internet.',
   aiUnavailableError: 'Der KI-Dienst ist vorübergehend nicht erreichbar.',
+  aiRateLimitError:
+    'Zu viele KI-Anfragen. Bitte warte kurz und versuche es erneut oder nutze den Offline-Ratgeber.',
+  aiPayloadTooLargeError:
+    'Dieses Bild ist zu groß für die Analyse. Bitte versuche ein kleineres Foto.',
   aiUnreadableError: 'Die KI-Antwort konnte nicht gelesen werden.',
   aiOtherSpeciesNote:
     'Prüfe spezifische Empfindlichkeiten für {species} mit deiner Tierarztpraxis.',

@@ -1,0 +1,24 @@
+name = "chewcheck-ai-proxy"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Optional comma-separated allowed origins for web previews (mobile apps ignore CORS).
+ALLOWED_ORIGIN = ""
+# Optional per-IP rate limit tuning (in-memory best-effort fallback per isolate).
+AI_RATE_LIMIT_MAX = "20"
+AI_RATE_LIMIT_WINDOW_MS = "60000"
+# Set to "true" once RevenueCat webhook/REST verification is enabled in src/auth.ts.
+REQUIRE_REVENUECAT = "false"
+
+# Secrets — NEVER put real keys here! Upload via:
+#   npx wrangler secret put GEMINI_API_KEY
+#   (optional later) npx wrangler secret put REVENUECAT_SECRET_API_KEY
+
+# Optional: For globally consistent rate limiting across edge PoPs, uncomment and configure
+# a Cloudflare Rate Limiting binding or KV namespace in your Cloudflare account:
+# [[unsafe.bindings]]
+# name = "RATE_LIMITER"
+# type = "ratelimit"
+# namespace_id = "1001"
+# simple = { limit = 20, period = 60 }
