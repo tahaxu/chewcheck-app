@@ -1,20 +1,49 @@
+import React, { useEffect } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { NavigationContainer } from '@react-navigation/native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
+import * as SplashScreen from 'expo-splash-screen';
+import { AppProvider, useApp } from './src/context/AppContext';
+import { AppNavigator } from './src/navigation/AppNavigator';
+import { COLORS } from './src/theme/theme';
+
+SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+const AppShell: React.FC = () => {
+  const { hydrated } = useApp();
+
+  useEffect(() => {
+    if (hydrated) {
+      SplashScreen.hideAsync().catch(() => undefined);
+    }
+  }, [hydrated]);
+
+  if (!hydrated) {
+    return <View style={styles.boot} />;
+  }
+
+  return (
+    <NavigationContainer>
+      <StatusBar style="dark" />
+      <AppNavigator />
+    </NavigationContainer>
+  );
+};
 
 export default function App() {
   return (
-    <View style={styles.container}>
-      <Text>Open up App.tsx to start working on your app!</Text>
-      <StatusBar style="auto" />
-    </View>
+    <SafeAreaProvider>
+      <AppProvider>
+        <AppShell />
+      </AppProvider>
+    </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  boot: {
     flex: 1,
-    backgroundColor: '#fff',
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: COLORS.bg,
   },
 });
