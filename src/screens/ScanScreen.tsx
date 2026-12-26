@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
@@ -61,8 +62,12 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<CameraView | null>(null);
 
+  const [busy, setBusy] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzingUri, setAnalyzingUri] = useState<string | null>(null);
+
+  const inFlightRef = useRef(false);
+  const requestIdRef = useRef(0);
 
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [foodQuery, setFoodQuery] = useState('');
@@ -76,6 +81,28 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
     setPrevRouteMode(routeMode);
     setMode(routeMode);
   }
+
+  const resetTransientState = useCallback(() => {
+    requestIdRef.current += 1;
+    inFlightRef.current = false;
+    setBusy(false);
+    setAnalyzing(false);
+    setAnalyzingUri(null);
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      // Clear any leftover analyzing overlay whenever this screen becomes active.
+      inFlightRef.current = false;
+      setBusy(false);
+      setAnalyzing(false);
+      setAnalyzingUri(null);
+      return () => {
+        // Leaving ScanScreen invalidates any in-flight AI request so it cannot consume quota or navigate later.
+        resetTransientState();
+      };
+    }, [resetTransientState])
+  );
 
   const humanQuickSamples = getLocalizedHumanQuickSamples(t);
   const samplePetLabels = getLocalizedSamplePetLabels(t);
@@ -136,8 +163,9 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
     base64: string;
     mimeType: string;
     uri?: string;
+    reqId: number;
   }) => {
-    if (!ensureCheckQuota()) return;
+    if (params.reqId !== requestIdRef.current) return;
     setAnalyzingUri(params.uri ?? null);
     setAnalyzing(true);
     try {
@@ -149,6 +177,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
           language,
           t,
         });
+        if (params.reqId !== requestIdRef.current) return;
         if (!res.ok) {
           showAlert({
             title: t('errorTitle'),
@@ -168,7 +197,11 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
         consumeFoodCheck();
         saveAiFood(res.food);
         recordHumanFoodCheck(res.food, activePet, 'AI ANALYSIS', params.uri);
-        navigation.navigate('HumanFoodResult', {
+        requestIdRef.current += 1;
+        setAnalyzing(false);
+        setAnalyzingUri(null);
+        setBusy(false);
+        navigation.replace('HumanFoodResult', {
           itemType: 'human_food',
           itemId: res.food.id,
           source: 'AI ANALYSIS',
@@ -183,6 +216,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
           language,
           t,
         });
+        if (params.reqId !== requestIdRef.current) return;
         if (!res.ok) {
           showAlert({
             title: t('errorTitle'),
@@ -215,11 +249,19 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
         }
         consumeFoodCheck();
         recordLabelCheck(analyzed);
-        navigation.navigate('LabelResult', { result: analyzed });
+        requestIdRef.current += 1;
+        setAnalyzing(false);
+        setAnalyzingUri(null);
+        setBusy(false);
+        navigation.replace('LabelResult', { result: analyzed });
       }
     } finally {
-      setAnalyzing(false);
-      setAnalyzingUri(null);
+      if (params.reqId === requestIdRef.current) {
+        inFlightRef.current = false;
+        setBusy(false);
+        setAnalyzing(false);
+        setAnalyzingUri(null);
+      }
     }
   };
 
@@ -240,18 +282,24 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   const handleShutterPress = async () => {
-    if (analyzing) return;
+    if (inFlightRef.current) return;
     if (!ensureCheckQuota()) return;
     if (!liveCameraActive) {
       await handleEnableCamera();
       return;
     }
+    inFlightRef.current = true;
+    setBusy(true);
+    const reqId = ++requestIdRef.current;
     try {
       const photo = await cameraRef.current?.takePictureAsync({
         base64: true,
         quality: 0.55,
       });
+      if (reqId !== requestIdRef.current) return;
       if (!photo?.base64) {
+        inFlightRef.current = false;
+        setBusy(false);
         showAlert({
           title: t('errorTitle'),
           message: t('captureFailedError'),
@@ -263,22 +311,33 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
         base64: photo.base64,
         mimeType: 'image/jpeg',
         uri: photo.uri,
+        reqId,
       });
     } catch {
-      showAlert({
-        title: t('errorTitle'),
-        message: t('cameraCaptureError'),
-        tone: 'danger',
-      });
+      if (reqId === requestIdRef.current) {
+        inFlightRef.current = false;
+        setBusy(false);
+        showAlert({
+          title: t('errorTitle'),
+          message: t('cameraCaptureError'),
+          tone: 'danger',
+        });
+      }
     }
   };
 
   const handlePickGallery = async () => {
-    if (analyzing) return;
+    if (inFlightRef.current) return;
     if (!ensureCheckQuota()) return;
+    inFlightRef.current = true;
+    setBusy(true);
+    const reqId = ++requestIdRef.current;
     try {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (reqId !== requestIdRef.current) return;
       if (!perm.granted) {
+        inFlightRef.current = false;
+        setBusy(false);
         openPermissionAlert(t('photosPermTitle'), t('photosPermBody'));
         return;
       }
@@ -287,9 +346,12 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
         base64: true,
         quality: 0.55,
       });
+      if (reqId !== requestIdRef.current) return;
       if (!picked.canceled && picked.assets?.length > 0) {
         const asset = picked.assets[0];
         if (!asset.base64) {
+          inFlightRef.current = false;
+          setBusy(false);
           showAlert({
             title: t('errorTitle'),
             message: t('galleryReadError'),
@@ -301,24 +363,35 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
           base64: asset.base64,
           mimeType: asset.mimeType || 'image/jpeg',
           uri: asset.uri,
+          reqId,
         });
+      } else {
+        inFlightRef.current = false;
+        setBusy(false);
       }
     } catch {
-      showAlert({
-        title: t('errorTitle'),
-        message: t('galleryOpenError'),
-        tone: 'danger',
-      });
+      if (reqId === requestIdRef.current) {
+        inFlightRef.current = false;
+        setBusy(false);
+        showAlert({
+          title: t('errorTitle'),
+          message: t('galleryOpenError'),
+          tone: 'danger',
+        });
+      }
     }
   };
 
   const handleQuickHumanSample = (foodId: string) => {
+    if (inFlightRef.current) return;
     if (!ensureCheckQuota()) return;
     const found = getHumanFoodById(foodId);
     if (!found) return;
+    inFlightRef.current = true;
+    setBusy(true);
     consumeFoodCheck();
     recordHumanFoodCheck(found, activePet, 'QUICK CHECK');
-    navigation.navigate('HumanFoodResult', {
+    navigation.replace('HumanFoodResult', {
       itemType: 'human_food',
       itemId: found.id,
       source: 'QUICK CHECK',
@@ -326,17 +399,21 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   const handleQuickLabelSample = (ingredients: string, title: string) => {
+    if (inFlightRef.current) return;
     if (!ensureCheckQuota()) return;
+    inFlightRef.current = true;
+    setBusy(true);
     const result = analyzePetFoodLabel(ingredients, activePet, title, {
       t,
       language,
     });
     consumeFoodCheck();
     recordLabelCheck(result);
-    navigation.navigate('LabelResult', { result });
+    navigation.replace('LabelResult', { result });
   };
 
   const handleAnalyzeManualFood = async () => {
+    if (inFlightRef.current) return;
     const query = foodQuery.trim();
     if (!query) {
       setInlineError(t('manualFoodEmptyError'));
@@ -344,13 +421,17 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
     }
     if (!ensureCheckQuota(true)) return;
 
+    inFlightRef.current = true;
+    setBusy(true);
+    const reqId = ++requestIdRef.current;
+
     const found = findHumanFoodByText(query);
     if (found) {
       closeManualModal();
       setFoodQuery('');
       consumeFoodCheck();
       recordHumanFoodCheck(found, activePet, 'QUICK CHECK');
-      navigation.navigate('HumanFoodResult', {
+      navigation.replace('HumanFoodResult', {
         itemType: 'human_food',
         itemId: found.id,
         source: 'QUICK CHECK',
@@ -368,6 +449,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
         language,
         t,
       });
+      if (reqId !== requestIdRef.current) return;
       if (!res.ok) {
         showAlert({
           title: t('errorTitle'),
@@ -388,18 +470,28 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
       consumeFoodCheck();
       saveAiFood(res.food);
       recordHumanFoodCheck(res.food, activePet, 'AI ANALYSIS');
-      navigation.navigate('HumanFoodResult', {
+      requestIdRef.current += 1;
+      setAnalyzing(false);
+      setAnalyzingUri(null);
+      setBusy(false);
+      navigation.replace('HumanFoodResult', {
         itemType: 'human_food',
         itemId: res.food.id,
         source: 'AI ANALYSIS',
         aiFood: res.food,
       });
     } finally {
-      setAnalyzing(false);
+      if (reqId === requestIdRef.current) {
+        inFlightRef.current = false;
+        setBusy(false);
+        setAnalyzing(false);
+        setAnalyzingUri(null);
+      }
     }
   };
 
   const handleAnalyzeManualLabel = () => {
+    if (inFlightRef.current) return;
     const text = ingredientsText.trim();
     if (text.length < 4) {
       setInlineError(t('manualLabelTooShortError'));
@@ -414,12 +506,14 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
       setInlineError(t('manualLabelEmptyError'));
       return;
     }
+    inFlightRef.current = true;
+    setBusy(true);
     closeManualModal();
     setIngredientsText('');
     setProductName('');
     consumeFoodCheck();
     recordLabelCheck(result);
-    navigation.navigate('LabelResult', { result });
+    navigation.replace('LabelResult', { result });
   };
 
   return (
@@ -452,6 +546,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
 
           <View style={styles.modePill}>
             <Pressable
+              disabled={busy || analyzing}
               onPress={() => {
                 setMode('human');
                 setInlineError(null);
@@ -471,6 +566,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
               </Text>
             </Pressable>
             <Pressable
+              disabled={busy || analyzing}
               onPress={() => {
                 setMode('label');
                 setInlineError(null);
@@ -534,6 +630,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
             {!liveCameraActive ? (
               <Pressable
                 onPress={handleEnableCamera}
+                disabled={busy || analyzing}
                 style={({ pressed }) => [
                   styles.enableCamPill,
                   pressed && { opacity: 0.85 },
@@ -564,6 +661,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
               ? humanQuickSamples.map((s) => (
                   <Pressable
                     key={s.id}
+                    disabled={busy || analyzing}
                     onPress={() => handleQuickHumanSample(s.id)}
                     style={({ pressed }) => [
                       styles.samplePill,
@@ -577,6 +675,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
               : samplePetLabels.map((s) => (
                   <Pressable
                     key={s.id}
+                    disabled={busy || analyzing}
                     onPress={() =>
                       handleQuickLabelSample(s.ingredients, s.title)
                     }
@@ -598,9 +697,11 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
         <View style={styles.shutterBar}>
           <Pressable
             onPress={handlePickGallery}
+            disabled={busy || analyzing}
             style={({ pressed }) => [
               styles.bottomSidePill,
-              pressed && { opacity: 0.8 },
+              (busy || analyzing) && { opacity: 0.5 },
+              pressed && !busy && !analyzing && { opacity: 0.8 },
             ]}
           >
             <Text style={styles.bottomSideText}>{t('gallery')}</Text>
@@ -608,10 +709,11 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
 
           <Pressable
             onPress={handleShutterPress}
-            disabled={analyzing}
+            disabled={busy || analyzing}
             style={({ pressed }) => [
               styles.shutterOuter,
-              pressed && { transform: [{ scale: 0.94 }] },
+              (busy || analyzing) && { opacity: 0.55 },
+              pressed && !busy && !analyzing && { transform: [{ scale: 0.94 }] },
             ]}
             accessibilityRole="button"
             accessibilityLabel={t('capturePhotoA11y')}
@@ -620,13 +722,15 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
           </Pressable>
 
           <Pressable
+            disabled={busy || analyzing}
             onPress={() => {
               setInlineError(null);
               setManualModalOpen(true);
             }}
             style={({ pressed }) => [
               styles.bottomSidePill,
-              pressed && { opacity: 0.8 },
+              (busy || analyzing) && { opacity: 0.5 },
+              pressed && !busy && !analyzing && { opacity: 0.8 },
             ]}
           >
             <Text style={styles.bottomSideText}>
@@ -652,6 +756,16 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
               {t('analyzingImage', { name: activePet.name })}
             </Text>
             <Text style={styles.analyzingSub}>{t('analyzingSub')}</Text>
+            <Pressable
+              onPress={resetTransientState}
+              style={({ pressed }) => [
+                styles.analyzingCancelBtn,
+                pressed && { opacity: 0.78 },
+              ]}
+              accessibilityRole="button"
+            >
+              <Text style={styles.analyzingCancelText}>{t('cancel')}</Text>
+            </Pressable>
           </View>
         </View>
       )}
@@ -999,6 +1113,20 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     color: '#CBD5E1',
     textAlign: 'center',
+  },
+  analyzingCancelBtn: {
+    marginTop: 6,
+    paddingHorizontal: 22,
+    paddingVertical: 9,
+    borderRadius: RADII.pill,
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.35)',
+    backgroundColor: 'rgba(30, 41, 59, 0.8)',
+  },
+  analyzingCancelText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#E2E8F0',
   },
   modalBackdrop: {
     flex: 1,

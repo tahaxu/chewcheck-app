@@ -358,6 +358,21 @@ export const no: Translations = {
   privacyPolicy: 'Personvern',
   termsOfUse: 'Vilkår (EULA)',
   appVersion: 'Versjon',
+  safetyDisclaimerTitle: 'Sikkerhetsmerknad',
+  safetyDisclaimerIntro:
+    'ChewCheck hjelper deg å raskt sjekke mat og ingredienslister, men bør alltid brukes sammen med råd fra veterinær.',
+  safetyDisclaimerPoint1Title: 'Kun til informasjon',
+  safetyDisclaimerPoint1Desc:
+    'Resultatene er veiledende og erstatter ikke veterinærdiagnose, medisinske råd eller behandling.',
+  safetyDisclaimerPoint2Title: 'Begrensninger i AI & OCR',
+  safetyDisclaimerPoint2Desc:
+    'Bildeanalyse, AI-oppsummeringer og frakoblede data kan overse skjulte ingredienser, krydder eller oppskriftsendringer. Sjekk alltid selve emballasjen.',
+  safetyDisclaimerPoint3Title: 'Individuelle forskjeller',
+  safetyDisclaimerPoint3Desc:
+    'Risiko og porsjoner varierer etter art, rase, alder, vekt, helse, medisiner og allergier.',
+  safetyDisclaimerPoint4Title: 'Reager raskt i nødstilfeller',
+  safetyDisclaimerPoint4Desc:
+    'Har kjæledyret spist noe potensielt giftig eller viser symptomer, kontakt veterinær eller dyreklinikk umiddelbart.',
 
   proBadge: '✨ CHEWCHECK PRO',
   paywallTitle: 'Hold {name} trygg til hvert måltid',

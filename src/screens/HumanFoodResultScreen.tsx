@@ -399,7 +399,7 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
           </Pressable>
           <Pressable
             onPress={() =>
-              navigation.navigate('Scan', {
+              navigation.replace('Scan', {
                 mode: itemType === 'pet_ingredient' ? 'label' : 'human',
               })
             }

@@ -367,6 +367,16 @@ export interface Translations {
   privacyPolicy: string;
   termsOfUse: string;
   appVersion: string;
+  safetyDisclaimerTitle: string;
+  safetyDisclaimerIntro: string;
+  safetyDisclaimerPoint1Title: string;
+  safetyDisclaimerPoint1Desc: string;
+  safetyDisclaimerPoint2Title: string;
+  safetyDisclaimerPoint2Desc: string;
+  safetyDisclaimerPoint3Title: string;
+  safetyDisclaimerPoint3Desc: string;
+  safetyDisclaimerPoint4Title: string;
+  safetyDisclaimerPoint4Desc: string;
 
   // Paywall & Purchases
   proBadge: string;

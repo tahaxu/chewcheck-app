@@ -390,6 +390,21 @@ export const tr: Translations = {
   privacyPolicy: 'Gizlilik Politikası',
   termsOfUse: 'Kullanım Şartları (EULA)',
   appVersion: 'Uygulama Sürümü',
+  safetyDisclaimerTitle: 'Güvenlik Uyarısı',
+  safetyDisclaimerIntro:
+    'ChewCheck, yiyecek ve mama etiketlerini hızlıca kontrol etmenize yardımcı olur; ancak her zaman veteriner hekim tavsiyesiyle birlikte kullanılmalıdır.',
+  safetyDisclaimerPoint1Title: 'Yalnızca Bilgilendirme Amaçlıdır',
+  safetyDisclaimerPoint1Desc:
+    'Sunulan sonuçlar tıbbi teşhis, tedavi veya profesyonel veteriner hekim tavsiyesi yerine geçmez.',
+  safetyDisclaimerPoint2Title: 'AI ve Etiket Okuma Sınırları',
+  safetyDisclaimerPoint2Desc:
+    'Görüntü analizi, yapay zeka özetleri ve çevrimdışı veritabanı; gizli bileşenleri, baharatları, çapraz bulaşmayı veya tarif değişikliklerini gözden kaçırabilir. Her zaman fiziksel ambalajı kontrol edin.',
+  safetyDisclaimerPoint3Title: 'Bireysel Farklılıklar',
+  safetyDisclaimerPoint3Desc:
+    'Güvenli miktarlar ve risk düzeyi türe, ırka, yaşa, kiloya, sağlık durumuna, ilaçlara ve alerjilere göre değişir.',
+  safetyDisclaimerPoint4Title: 'Acil Durumda Hızlı Hareket Edin',
+  safetyDisclaimerPoint4Desc:
+    'Dostunuz zararlı olabilecek bir şey yediyse veya olağandışı belirtiler gösteriyorsa vakit kaybetmeden bir veteriner hekime veya acil kliniğe başvurun.',
 
   proBadge: '✨ CHEWCHECK PRO',
   paywallTitle: '{name} her öğünde güvende olsun',

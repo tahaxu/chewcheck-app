@@ -359,6 +359,21 @@ export const fi: Translations = {
   privacyPolicy: 'Tietosuoja',
   termsOfUse: 'Ehdot (EULA)',
   appVersion: 'Versio',
+  safetyDisclaimerTitle: 'Turvallisuushuomautus',
+  safetyDisclaimerIntro:
+    'ChewCheck auttaa tarkistamaan ruoat ja ainesosaluettelot nopeasti, mutta sitä tulee aina käyttää eläinlääkärin ohjauksen rinnalla.',
+  safetyDisclaimerPoint1Title: 'Vain tiedoksi',
+  safetyDisclaimerPoint1Desc:
+    'Tulokset ovat suuntaa antavia eivätkä korvaa eläinlääkärin diagnoosia, hoito-ohjeita tai neuvontaa.',
+  safetyDisclaimerPoint2Title: 'Tekoälyn ja OCR:n rajoitukset',
+  safetyDisclaimerPoint2Desc:
+    'Kuvantunnistus, tekoälyyhteenvedot ja offline-tietokanta voivat ohittaa piilotettuja ainesosia, mausteita tai reseptimuutoksia. Tarkista aina pakkaus.',
+  safetyDisclaimerPoint3Title: 'Yksilölliset erot',
+  safetyDisclaimerPoint3Desc:
+    'Riskit ja annoskoot vaihtelevat lajin, rodun, iän, painon, terveyden, lääkityksen ja allergioiden mukaan.',
+  safetyDisclaimerPoint4Title: 'Toimi nopeasti hätätilanteessa',
+  safetyDisclaimerPoint4Desc:
+    'Jos lemmikkisi söi mahdollisesti myrkyllistä ruokaa tai saa oireita, ota heti yhteyttä eläinlääkäriin tai päivystävään klinikkaan.',
 
   proBadge: '✨ CHEWCHECK PRO',
   paywallTitle: 'Pidä {name} turvassa joka aterialla',

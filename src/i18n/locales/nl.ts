@@ -369,6 +369,21 @@ export const nl: Translations = {
   privacyPolicy: 'Privacybeleid',
   termsOfUse: 'Voorwaarden (EULA)',
   appVersion: 'Versie',
+  safetyDisclaimerTitle: 'Veiligheidsdisclaimer',
+  safetyDisclaimerIntro:
+    'ChewCheck helpt baasjes snel voedsel en etiketten te controleren, maar dient altijd naast professioneel veterinair advies gebruikt te worden.',
+  safetyDisclaimerPoint1Title: 'Alleen ter informatie',
+  safetyDisclaimerPoint1Desc:
+    'Resultaten zijn educatief en vormen geen veterinaire diagnose, medisch advies of behandelplan.',
+  safetyDisclaimerPoint2Title: 'Beperkingen van AI & OCR',
+  safetyDisclaimerPoint2Desc:
+    'Beeldherkenning, AI-samenvattingen en de offline database kunnen verborgen ingrediënten, kruiden of receptwijzigingen missen. Controleer altijd de verpakking.',
+  safetyDisclaimerPoint3Title: 'Individuele verschillen',
+  safetyDisclaimerPoint3Desc:
+    'Risico’s en porties verschillen per soort, ras, leeftijd, gewicht, gezondheid, medicatie en allergieën.',
+  safetyDisclaimerPoint4Title: 'Handel snel bij spoed',
+  safetyDisclaimerPoint4Desc:
+    'Heeft je huisdier iets mogelijk giftigs gegeten of vertoont het symptomen, neem dan direct contact op met een dierenarts of spoedkliniek.',
 
   proBadge: '✨ CHEWCHECK PRO',
   paywallTitle: 'Houd {name} veilig bij elke maaltijd',

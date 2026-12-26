@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Text,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,7 +23,10 @@ export const HowScoringModal: React.FC<HowScoringModalProps> = ({
   onClose,
 }) => {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const { t } = useI18n();
+
+  const maxSheetHeight = Math.round(windowHeight * 0.84);
 
   const scoreFactors = [
     {
@@ -59,20 +63,26 @@ export const HowScoringModal: React.FC<HowScoringModalProps> = ({
     <Modal
       visible={visible}
       transparent
+      statusBarTranslucent
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable
+      <View style={styles.backdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View
           style={[
             styles.sheet,
-            { paddingBottom: Math.max(insets.bottom, 20) + 10 },
+            {
+              maxHeight: maxSheetHeight,
+              paddingBottom: Math.max(insets.bottom, 16) + 12,
+            },
           ]}
-          onPress={() => undefined}
         >
           <View style={styles.handle} />
           <View style={styles.header}>
-            <Text style={styles.title}>{t('howScoringWorks')}</Text>
+            <Text style={styles.title} numberOfLines={2}>
+              {t('howScoringWorks')}
+            </Text>
             <Pressable
               onPress={onClose}
               style={styles.closeBtn}
@@ -83,7 +93,12 @@ export const HowScoringModal: React.FC<HowScoringModalProps> = ({
             </Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false}>
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={styles.scrollContent}
+            showsVerticalScrollIndicator
+            bounces
+          >
             <Text style={styles.intro}>
               {t('scoringIntroBefore')}
               <Text style={styles.bold}>68 / 100</Text>
@@ -145,8 +160,8 @@ export const HowScoringModal: React.FC<HowScoringModalProps> = ({
           >
             <Text style={styles.doneText}>{t('gotIt')}</Text>
           </Pressable>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 };
@@ -163,7 +178,8 @@ const styles = StyleSheet.create({
     borderTopRightRadius: RADII.sheet,
     paddingHorizontal: 20,
     paddingTop: 10,
-    maxHeight: '84%',
+    width: '100%',
+    overflow: 'hidden',
   },
   handle: {
     alignSelf: 'center',
@@ -172,14 +188,18 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
     backgroundColor: COLORS.borderStrong,
     marginBottom: 14,
+    flexShrink: 0,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 12,
+    gap: 12,
+    flexShrink: 0,
   },
   title: {
+    flex: 1,
     fontSize: 20,
     fontWeight: '800',
     color: COLORS.text,
@@ -191,6 +211,13 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
+  },
+  scroll: {
+    flexShrink: 1,
+  },
+  scrollContent: {
+    paddingBottom: 12,
   },
   intro: {
     fontSize: 14,
@@ -274,14 +301,15 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     color: COLORS.textMuted,
     textAlign: 'center',
-    marginBottom: 8,
+    marginBottom: 4,
   },
   doneBtn: {
-    marginTop: 8,
+    marginTop: 10,
     backgroundColor: COLORS.primary,
     borderRadius: RADII.button,
     paddingVertical: 15,
     alignItems: 'center',
+    flexShrink: 0,
   },
   doneText: {
     fontSize: 15,

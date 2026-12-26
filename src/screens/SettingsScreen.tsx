@@ -15,6 +15,7 @@ import { useApp, useI18n } from '../context/AppContext';
 import { useAppAlert } from '../context/AlertContext';
 import { SUPPORTED_LANGUAGES } from '../i18n/languages';
 import { HowScoringModal } from '../components/HowScoringModal';
+import { SafetyDisclaimerModal } from '../components/SafetyDisclaimerModal';
 import {
   PRIVACY_POLICY_URL,
   TERMS_OF_USE_URL,
@@ -42,6 +43,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   const { showAlert } = useAppAlert();
 
   const [scoringVisible, setScoringVisible] = useState(false);
+  const [disclaimerVisible, setDisclaimerVisible] = useState(false);
   const [scanModeModalVisible, setScanModeModalVisible] = useState(false);
   const [langModalVisible, setLangModalVisible] = useState(false);
 
@@ -291,6 +293,20 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
         {/* Group 3: Legal & Version */}
         <View style={styles.group}>
           <Pressable
+            onPress={() => setDisclaimerVisible(true)}
+            style={styles.row}
+          >
+            <Text style={styles.rowTitleMuted}>
+              {t('safetyDisclaimerTitle')}
+            </Text>
+            <Ionicons
+              name="arrow-forward"
+              size={16}
+              color={COLORS.textMuted}
+            />
+          </Pressable>
+
+          <Pressable
             onPress={() => handleOpenLink(PRIVACY_POLICY_URL)}
             style={styles.row}
           >
@@ -319,6 +335,8 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             <Text style={styles.versionValue}>ChewCheck v1.0.0</Text>
           </View>
         </View>
+
+        <Text style={styles.safetyFooter}>{t('generalDisclaimer')}</Text>
       </ScrollView>
 
       {/* Default Scan Mode Modal */}
@@ -454,6 +472,11 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
       <HowScoringModal
         visible={scoringVisible}
         onClose={() => setScoringVisible(false)}
+      />
+
+      <SafetyDisclaimerModal
+        visible={disclaimerVisible}
+        onClose={() => setDisclaimerVisible(false)}
       />
     </SafeAreaView>
   );
@@ -639,4 +662,12 @@ const styles = StyleSheet.create({
   },
   pickerOptTitle: { fontSize: 15, fontWeight: '700', color: COLORS.text },
   pickerOptDesc: { fontSize: 12.5, color: COLORS.textSecondary, marginTop: 2 },
+  safetyFooter: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: COLORS.textMuted,
+    textAlign: 'center',
+    paddingHorizontal: 10,
+    marginTop: 2,
+  },
 });

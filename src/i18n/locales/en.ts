@@ -384,6 +384,21 @@ export const en: Translations = {
   privacyPolicy: 'Privacy Policy',
   termsOfUse: 'Terms of Use (EULA)',
   appVersion: 'App Version',
+  safetyDisclaimerTitle: 'Safety Disclaimer',
+  safetyDisclaimerIntro:
+    'ChewCheck helps pet parents quickly review foods and ingredient labels, but it should always be used alongside professional veterinary guidance.',
+  safetyDisclaimerPoint1Title: 'Educational Reference Only',
+  safetyDisclaimerPoint1Desc:
+    'Results are informational and do not constitute veterinary diagnosis, medical advice, or treatment plans.',
+  safetyDisclaimerPoint2Title: 'AI & Label OCR Limitations',
+  safetyDisclaimerPoint2Desc:
+    'Image recognition, AI summaries, and offline databases may miss hidden ingredients, seasonings, cross-contamination, or formula changes. Always check the physical package label.',
+  safetyDisclaimerPoint3Title: 'Individual Pet Differences',
+  safetyDisclaimerPoint3Desc:
+    'Safe portions and risk levels vary by species, breed, age, weight, health conditions, medications, and allergies.',
+  safetyDisclaimerPoint4Title: 'Act Fast in Emergencies',
+  safetyDisclaimerPoint4Desc:
+    'If your pet ate a potentially toxic food or shows unusual symptoms, contact a licensed veterinarian or emergency clinic immediately.',
 
   proBadge: '✨ CHEWCHECK PRO',
   paywallTitle: 'Keep {name} safe at every meal',

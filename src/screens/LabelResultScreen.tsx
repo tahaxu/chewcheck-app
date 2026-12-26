@@ -168,7 +168,7 @@ export const LabelResultScreen: React.FC<Props> = ({ navigation, route }) => {
             <Text style={styles.secondaryText}>{t('backToHome')}</Text>
           </Pressable>
           <Pressable
-            onPress={() => navigation.navigate('Scan', { mode: 'label' })}
+            onPress={() => navigation.replace('Scan', { mode: 'label' })}
             style={styles.primaryBtn}
           >
             <Text style={styles.primaryText}>{t('scanAnother')}</Text>

@@ -349,6 +349,21 @@ export const ko: Translations = {
   privacyPolicy: '개인정보 처리방침',
   termsOfUse: '이용약관 (EULA)',
   appVersion: '앱 버전',
+  safetyDisclaimerTitle: '안전 안내 및 면책 조항',
+  safetyDisclaimerIntro:
+    'ChewCheck는 음식과 성분표를 빠르게 확인하도록 돕는 도구이며, 항상 수의사의 전문적인 조언과 함께 사용해야 합니다.',
+  safetyDisclaimerPoint1Title: '참고용 정보 제공',
+  safetyDisclaimerPoint1Desc:
+    '제공되는 결과는 교육·참고용이며 수의학적 진단, 의학적 조언 또는 치료 계획을 대체하지 않습니다.',
+  safetyDisclaimerPoint2Title: 'AI 및 라벨 인식 한계',
+  safetyDisclaimerPoint2Desc:
+    '이미지 분석, AI 요약 및 오프라인 데이터베이스는 숨겨진 성분, 양념, 교차 오염 또는 레시피 변경을 놓칠 수 있습니다. 항상 실제 제품 포장을 확인하세요.',
+  safetyDisclaimerPoint3Title: '개체별 차이',
+  safetyDisclaimerPoint3Desc:
+    '안전한 급여량과 위험 수준은 종, 품종, 나이, 체중, 건강 상태, 복용 약물 및 알레르기에 따라 다릅니다.',
+  safetyDisclaimerPoint4Title: '응급 시 즉시 대응',
+  safetyDisclaimerPoint4Desc:
+    '반려동물이 독성이 의심되는 음식을 섭취했거나 이상 증상을 보이면 즉시 수의사 또는 응급 동물병원에 연락하세요.',
 
   proBadge: '✨ CHEWCHECK PRO',
   paywallTitle: '매 끼니 {name}의 안전을 지키세요',

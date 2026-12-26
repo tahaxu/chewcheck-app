@@ -377,6 +377,21 @@ export const de: Translations = {
   privacyPolicy: 'Datenschutzrichtlinie',
   termsOfUse: 'Nutzungsbedingungen (EULA)',
   appVersion: 'App-Version',
+  safetyDisclaimerTitle: 'Sicherheitshinweis',
+  safetyDisclaimerIntro:
+    'ChewCheck hilft Tierhaltern, Lebensmittel und Etiketten schnell zu prüfen, ersetzt jedoch niemals eine tierärztliche Beratung.',
+  safetyDisclaimerPoint1Title: 'Nur zu Informationszwecken',
+  safetyDisclaimerPoint1Desc:
+    'Die Ergebnisse dienen der Orientierung und stellen keine tierärztliche Diagnose, medizinische Beratung oder Behandlung dar.',
+  safetyDisclaimerPoint2Title: 'Grenzen von KI & OCR',
+  safetyDisclaimerPoint2Desc:
+    'Bilderkennung, KI-Zusammenfassungen und Offline-Daten können versteckte Zutaten, Gewürze, Kreuzkontaminationen oder Rezepturänderungen übersehen. Prüfe immer die Originalverpackung.',
+  safetyDisclaimerPoint3Title: 'Individuelle Unterschiede',
+  safetyDisclaimerPoint3Desc:
+    'Verträglichkeit und Risiko hängen von Tierart, Rasse, Alter, Gewicht, Vorerkrankungen, Medikamenten und Allergien ab.',
+  safetyDisclaimerPoint4Title: 'Im Notfall sofort handeln',
+  safetyDisclaimerPoint4Desc:
+    'Hat dein Tier etwas potenziell Giftiges gefressen oder zeigt es Symptome, kontaktiere sofort eine Tierarztpraxis oder Tierklinik.',
 
   proBadge: '✨ CHEWCHECK PRO',
   paywallTitle: 'Schütze {name} bei jeder Mahlzeit',

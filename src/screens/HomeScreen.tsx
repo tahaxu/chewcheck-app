@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
-import { CompositeScreenProps } from '@react-navigation/native';
+import { CompositeScreenProps, useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
@@ -50,6 +50,13 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   const { showAlert } = useAppAlert();
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const quickCheckLockRef = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      quickCheckLockRef.current = false;
+    }, [])
+  );
 
   const quickFoods = useMemo(
     () =>
@@ -62,6 +69,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   const recentChecks = useMemo(() => history.slice(0, 5), [history]);
 
   const handleQuickCheck = (foodId: string) => {
+    if (quickCheckLockRef.current) return;
     if (!isPro && !canPerformFoodCheck) {
       showAlert({
         title: t('limitFoodReachedTitle'),
@@ -79,6 +87,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     }
     const food = getHumanFoodById(foodId);
     if (!food) return;
+    quickCheckLockRef.current = true;
     consumeFoodCheck();
     recordHumanFoodCheck(food, activePet, 'QUICK CHECK');
     navigation.navigate('HumanFoodResult', {
