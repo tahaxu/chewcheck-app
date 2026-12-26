@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,7 +12,15 @@ import { CompositeScreenProps } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
-import { formatRelativeTime, useApp, useI18n } from '../context/AppContext';
+import { useApp, useI18n } from '../context/AppContext';
+import { useAppAlert } from '../context/AlertContext';
+import { getHumanFoodById } from '../data/foods';
+import { getPetIngredientById } from '../data/petIngredients';
+import {
+  getLocalizedHumanFood,
+  getLocalizedPetIngredient,
+} from '../data/localizedData';
+import { CheckHistoryItem } from '../types/chewcheck';
 import { COLORS, RADII, SHADOWS, VERDICT_META } from '../theme/theme';
 
 type Props = CompositeScreenProps<
@@ -25,7 +32,8 @@ type HistoryFilter = 'all' | 'human_food' | 'pet_label' | 'favorites';
 
 export const HistoryScreen: React.FC<Props> = ({ navigation }) => {
   const { history, isFavorite, removeHistoryItem, clearHistory } = useApp();
-  const { t } = useI18n();
+  const { language, t, formatRelTime } = useI18n();
+  const { showAlert } = useAppAlert();
   const [filter, setFilter] = useState<HistoryFilter>('all');
 
   const FILTERS: { key: HistoryFilter; label: string }[] = [
@@ -48,10 +56,27 @@ export const HistoryScreen: React.FC<Props> = ({ navigation }) => {
 
   const handleClearAll = () => {
     if (history.length === 0) return;
-    Alert.alert(t('clearHistoryTitle'), t('clearHistoryBody'), [
-      { text: t('cancel'), style: 'cancel' },
-      { text: t('clear'), style: 'destructive', onPress: clearHistory },
-    ]);
+    showAlert({
+      title: t('clearHistoryTitle'),
+      message: t('clearHistoryBody'),
+      tone: 'danger',
+      buttons: [
+        { text: t('cancel'), style: 'cancel' },
+        { text: t('clear'), style: 'destructive', onPress: clearHistory },
+      ],
+    });
+  };
+
+  const getLocalizedTitle = (item: CheckHistoryItem) => {
+    if (item.kind === 'pet_label') return item.title;
+    if (item.kind === 'pet_ingredient') {
+      const base = getPetIngredientById(item.itemId);
+      return base ? getLocalizedPetIngredient(base, language).name : item.title;
+    }
+    const baseFood = getHumanFoodById(item.itemId);
+    return baseFood
+      ? getLocalizedHumanFood(baseFood, language, t).name
+      : item.title;
   };
 
   return (
@@ -161,14 +186,14 @@ export const HistoryScreen: React.FC<Props> = ({ navigation }) => {
                   <View style={styles.body}>
                     <View style={styles.nameRow}>
                       <Text style={styles.name} numberOfLines={1}>
-                        {item.title}
+                        {getLocalizedTitle(item)}
                       </Text>
                       {fav && (
                         <Ionicons name="heart" size={14} color={COLORS.avoid} />
                       )}
                     </View>
                     <Text style={styles.meta} numberOfLines={1}>
-                      {item.petName} • {formatRelativeTime(item.checkedAt)}
+                      {item.petName} • {formatRelTime(item.checkedAt)}
                     </Text>
                   </View>
                   <View style={[styles.badge, { backgroundColor: meta.bg }]}>
@@ -179,6 +204,8 @@ export const HistoryScreen: React.FC<Props> = ({ navigation }) => {
                   <Pressable
                     onPress={() => removeHistoryItem(item.id)}
                     hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('delete')}
                   >
                     <Ionicons
                       name="trash-outline"

@@ -27,12 +27,17 @@ export async function cancelTrialReminderNotifications(): Promise<void> {
   }
 }
 
+export interface TrialReminderContent {
+  title: string;
+  body: string;
+}
+
 /**
  * Schedules a single local reminder 48 hours after starting the 3-day annual trial.
  * Never throws so completed purchases are never blocked by notification permissions.
  */
 export async function scheduleAnnualTrialReminder(
-  petName?: string
+  content: TrialReminderContent
 ): Promise<boolean> {
   if (Platform.OS === 'web') return false;
   try {
@@ -42,14 +47,10 @@ export async function scheduleAnnualTrialReminder(
     const granted = permission.granted || permission.status === 'granted';
     if (!granted) return false;
 
-    const subject = petName?.trim()
-      ? `keeping ${petName.trim()} safe`
-      : 'your pet safety checks';
-
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: 'ChewCheck Pro Trial Reminder',
-        body: `Your 3-day free trial ends tomorrow. Continue ${subject} or manage anytime in store settings.`,
+        title: content.title,
+        body: content.body,
         sound: true,
       },
       trigger: {

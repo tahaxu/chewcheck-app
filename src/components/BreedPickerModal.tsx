@@ -12,8 +12,10 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { PetSpecies, getSpeciesLabel } from '../types/chewcheck';
+import { PetSpecies } from '../types/chewcheck';
 import { getBreedsForSpecies } from '../data/breeds';
+import { useI18n } from '../context/AppContext';
+import { getLocalizedSpeciesLabel } from '../i18n/translations';
 import { COLORS, RADII } from '../theme/theme';
 
 interface BreedPickerModalProps {
@@ -32,6 +34,7 @@ export const BreedPickerModal: React.FC<BreedPickerModalProps> = ({
   onClose,
 }) => {
   const insets = useSafeAreaInsets();
+  const { t } = useI18n();
   const [query, setQuery] = useState('');
 
   const allBreeds = useMemo(() => getBreedsForSpecies(species), [species]);
@@ -68,13 +71,15 @@ export const BreedPickerModal: React.FC<BreedPickerModalProps> = ({
           <View style={styles.handle} />
           <View style={styles.header}>
             <Text style={styles.title}>
-              Select {getSpeciesLabel(species)} Breed
+              {t('selectBreedTitle', {
+                species: getLocalizedSpeciesLabel(species, t),
+              })}
             </Text>
             <Pressable
               onPress={onClose}
               style={styles.closeBtn}
               accessibilityRole="button"
-              accessibilityLabel="Close"
+              accessibilityLabel={t('close')}
             >
               <Ionicons name="close" size={20} color={COLORS.textSecondary} />
             </Pressable>
@@ -85,7 +90,7 @@ export const BreedPickerModal: React.FC<BreedPickerModalProps> = ({
             <TextInput
               value={query}
               onChangeText={setQuery}
-              placeholder="Search or type a custom breed..."
+              placeholder={t('breedSearchPlaceholder')}
               placeholderTextColor={COLORS.textMuted}
               style={styles.searchInput}
               returnKeyType="done"
@@ -115,7 +120,7 @@ export const BreedPickerModal: React.FC<BreedPickerModalProps> = ({
                   style={styles.optionRow}
                 >
                   <Text style={styles.customText}>
-                    Use "{query.trim()}"
+                    {t('useCustomBreed', { breed: query.trim() })}
                   </Text>
                   <Ionicons
                     name="add-circle"
@@ -129,7 +134,7 @@ export const BreedPickerModal: React.FC<BreedPickerModalProps> = ({
               onPress={() => handleChoose('')}
               style={styles.optionRow}
             >
-              <Text style={styles.clearText}>Skip / Not Specified</Text>
+              <Text style={styles.clearText}>{t('skipNotSpecified')}</Text>
               {!selectedBreed && (
                 <Ionicons name="checkmark" size={20} color={COLORS.primary} />
               )}

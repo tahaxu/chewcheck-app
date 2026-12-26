@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,6 +15,7 @@ import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { PurchasesPackage } from 'react-native-purchases';
 import { RootStackParamList } from '../navigation/types';
 import { useApp, useI18n } from '../context/AppContext';
+import { useAppAlert } from '../context/AlertContext';
 import {
   ANNUAL_PRICE_FALLBACK,
   PRIVACY_POLICY_URL,
@@ -23,9 +24,10 @@ import {
   openExternalUrl,
 } from '../constants/legal';
 import {
+  OfferingsLoadResult,
   getOfferingsSafe,
   isLiveRevenueCatAvailable,
-  packageToProPlan,
+  openManageSubscriptionsSafe,
   purchasePackageSafe,
 } from '../services/purchasesService';
 import { scheduleAnnualTrialReminder } from '../services/trialNotifications';
@@ -35,15 +37,19 @@ import { COLORS, RADII, SHADOWS } from '../theme/theme';
 type Props = NativeStackScreenProps<RootStackParamList, 'Paywall'>;
 
 export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
-  const { activePet, activatePro, restoreProStatus } = useApp();
+  const { activePet, isPro, proPlan, activatePro, restoreProStatus } = useApp();
   const { t } = useI18n();
+  const { showAlert } = useAppAlert();
   const fromOnboarding = route.params?.fromOnboarding ?? false;
 
-  const [selectedPlan, setSelectedPlan] = useState<ProPlan>('yearly');
-  const [packages, setPackages] = useState<PurchasesPackage[]>([]);
-  const [busy, setBusy] = useState(false);
-
   const liveRC = isLiveRevenueCatAvailable();
+
+  const [selectedPlan, setSelectedPlan] = useState<ProPlan>('yearly');
+  const [loadingOfferings, setLoadingOfferings] = useState(liveRC);
+  const [annualPkg, setAnnualPkg] = useState<PurchasesPackage | null>(null);
+  const [weeklyPkg, setWeeklyPkg] = useState<PurchasesPackage | null>(null);
+  const [offeringsError, setOfferingsError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const BENEFITS = [
     { title: t('benefit1Title'), desc: t('benefit1Desc') },
@@ -52,22 +58,48 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
     { title: t('benefit4Title'), desc: t('benefit4Desc') },
   ];
 
+  const loadOfferings = useCallback(async (): Promise<OfferingsLoadResult | null> => {
+    if (!liveRC) return null;
+    setLoadingOfferings(true);
+    setOfferingsError(null);
+    try {
+      const res = await getOfferingsSafe();
+      setAnnualPkg(res.annualPackage);
+      setWeeklyPkg(res.weeklyPackage);
+      if (!res.ok || (!res.annualPackage && !res.weeklyPackage)) {
+        setOfferingsError(res.error ?? 'missing');
+      }
+      return res;
+    } finally {
+      setLoadingOfferings(false);
+    }
+  }, [liveRC]);
+
   useEffect(() => {
     if (!liveRC) return;
     let active = true;
-    getOfferingsSafe().then(({ packages: loaded }) => {
-      if (active) setPackages(loaded);
+    getOfferingsSafe().then((res) => {
+      if (!active) return;
+      setAnnualPkg(res.annualPackage);
+      setWeeklyPkg(res.weeklyPackage);
+      if (!res.ok || (!res.annualPackage && !res.weeklyPackage)) {
+        setOfferingsError(res.error ?? 'missing');
+      } else {
+        setOfferingsError(null);
+      }
+      setLoadingOfferings(false);
     });
     return () => {
       active = false;
     };
   }, [liveRC]);
 
-  const weeklyPkg = packages.find((p) => packageToProPlan(p) === 'weekly');
-  const yearlyPkg = packages.find((p) => packageToProPlan(p) === 'yearly');
-
   const weeklyPrice = weeklyPkg?.product.priceString ?? WEEKLY_PRICE_FALLBACK;
-  const yearlyPrice = yearlyPkg?.product.priceString ?? ANNUAL_PRICE_FALLBACK;
+  const yearlyPrice = annualPkg?.product.priceString ?? ANNUAL_PRICE_FALLBACK;
+  // Detect free trial from store metadata when annual package is loaded.
+  const hasAnnualTrial = annualPkg
+    ? annualPkg.product.introPrice?.price === 0
+    : true;
 
   const closePaywall = () => {
     if (fromOnboarding) {
@@ -85,47 +117,144 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   };
 
+  const handleOpenLink = async (url: string) => {
+    const opened = await openExternalUrl(url);
+    if (!opened) {
+      showAlert({
+        title: t('unableToOpenLinkTitle'),
+        message: t('unableToOpenLinkBody', { target: url }),
+        tone: 'warning',
+      });
+    }
+  };
+
+  const handleManageSubscription = async () => {
+    const opened = await openManageSubscriptionsSafe();
+    if (!opened) {
+      showAlert({
+        title: t('unableToOpenLinkTitle'),
+        message: t('unableToOpenLinkBody', {
+          target: 'https://apps.apple.com/account/subscriptions',
+        }),
+        tone: 'warning',
+      });
+    }
+  };
+
+  const scheduleYearlyReminder = () => {
+    const body = activePet.name
+      ? t('trialNotifBodyWithPet', { name: activePet.name })
+      : t('trialNotifBodyGeneric');
+    scheduleAnnualTrialReminder({
+      title: t('trialNotifTitle'),
+      body,
+    }).catch(() => undefined);
+  };
+
   const handlePurchase = async () => {
     if (busy) return;
+    if (isPro) {
+      await handleManageSubscription();
+      return;
+    }
+
     setBusy(true);
     try {
-      const targetPkg = selectedPlan === 'yearly' ? yearlyPkg : weeklyPkg;
+      let targetPkg = selectedPlan === 'yearly' ? annualPkg : weeklyPkg;
 
-      if (liveRC && targetPkg) {
+      if (liveRC) {
+        if (!targetPkg) {
+          const reloaded = await loadOfferings();
+          targetPkg =
+            selectedPlan === 'yearly'
+              ? reloaded?.annualPackage ?? null
+              : reloaded?.weeklyPackage ?? null;
+        }
+        if (!targetPkg) {
+          showAlert({
+            title: t('offeringsUnavailableTitle'),
+            message: t('offeringsUnavailableBody'),
+            tone: 'warning',
+            buttons: [
+              { text: t('cancel'), style: 'cancel' },
+              {
+                text: t('retry'),
+                onPress: () => {
+                  loadOfferings().catch(() => undefined);
+                },
+              },
+            ],
+          });
+          return;
+        }
+
         const result = await purchasePackageSafe(targetPkg);
         if (!result.ok) {
           if (!result.cancelled) {
-            Alert.alert(t('errorTitle'), result.error);
+            showAlert({
+              title: t('errorTitle'),
+              message: result.error || t('purchaseFailedBody'),
+              tone: 'danger',
+            });
           }
           return;
         }
-        if (result.isPro) {
-          activatePro(result.plan, false);
-          if (result.plan === 'yearly') {
-            scheduleAnnualTrialReminder(activePet.name).catch(() => undefined);
-          }
-          Alert.alert(
-            t('proActiveTitle'),
-            result.plan === 'yearly'
-              ? t('billingYearly', { price: yearlyPrice })
-              : t('billingWeekly', { price: weeklyPrice }),
-            [{ text: t('ok'), onPress: closePaywall }]
-          );
+        if (!result.isPro) {
+          showAlert({
+            title: t('purchasePendingTitle'),
+            message: t('purchasePendingBody'),
+            tone: 'info',
+          });
+          return;
         }
+
+        activatePro(result.plan, false);
+        const purchasedTrial =
+          result.plan === 'yearly' &&
+          targetPkg.product.introPrice?.price === 0;
+        const confirmedPrice =
+          targetPkg.product.priceString ||
+          (result.plan === 'yearly' ? yearlyPrice : weeklyPrice);
+        if (purchasedTrial) {
+          scheduleYearlyReminder();
+        }
+        showAlert({
+          title: t('proActiveTitle'),
+          message:
+            result.plan === 'yearly'
+              ? purchasedTrial
+                ? t('billingYearly', { price: confirmedPrice })
+                : t('billingYearlyNoTrial', { price: confirmedPrice })
+              : t('billingWeekly', { price: confirmedPrice }),
+          tone: 'success',
+          buttons: [{ text: t('ok'), onPress: closePaywall }],
+        });
+        return;
+      }
+
+      // Never allow simulated purchases on production native builds.
+      if (!__DEV__ && Platform.OS !== 'web') {
+        showAlert({
+          title: t('offeringsUnavailableTitle'),
+          message: t('offeringsUnavailableBody'),
+          tone: 'warning',
+        });
         return;
       }
 
       activatePro(selectedPlan, true);
       if (selectedPlan === 'yearly') {
-        scheduleAnnualTrialReminder(activePet.name).catch(() => undefined);
+        scheduleYearlyReminder();
       }
-      Alert.alert(
-        t('proActiveTitle'),
-        selectedPlan === 'yearly'
-          ? t('billingYearly', { price: yearlyPrice })
-          : t('billingWeekly', { price: weeklyPrice }),
-        [{ text: t('ok'), onPress: closePaywall }]
-      );
+      showAlert({
+        title: t('proActiveTitle'),
+        message:
+          selectedPlan === 'yearly'
+            ? t('billingYearly', { price: yearlyPrice })
+            : t('billingWeekly', { price: weeklyPrice }),
+        tone: 'success',
+        buttons: [{ text: t('ok'), onPress: closePaywall }],
+      });
     } finally {
       setBusy(false);
     }
@@ -136,11 +265,29 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
     setBusy(true);
     try {
       const result = await restoreProStatus();
-      Alert.alert(
-        t('restorePurchases'),
-        result.message,
-        result.restored ? [{ text: t('ok'), onPress: closePaywall }] : undefined
-      );
+      const message =
+        result.status === 'restored'
+          ? t('restoreSuccessBody')
+          : result.status === 'not_found'
+          ? t('restoreNotFoundBody')
+          : result.status === 'dev_already_active'
+          ? t('restoreDevActiveBody')
+          : result.status === 'dev_not_found'
+          ? t('restoreDevNotFoundBody')
+          : result.errorDetail || t('restoreErrorBody');
+
+      showAlert({
+        title: t('restorePurchases'),
+        message,
+        tone: result.restored
+          ? 'success'
+          : result.status === 'error'
+          ? 'danger'
+          : 'info',
+        buttons: result.restored
+          ? [{ text: t('ok'), onPress: closePaywall }]
+          : undefined,
+      });
     } finally {
       setBusy(false);
     }
@@ -184,10 +331,16 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
         </View>
 
         <Text style={styles.title}>
-          {t('paywallTitle', { name: activePet.name })}
+          {isPro
+            ? t('proActiveTitle')
+            : t('paywallTitle', { name: activePet.name })}
         </Text>
         <Text style={styles.subtitle}>
-          {t('paywallSubtitle', { price: yearlyPrice })}
+          {isPro
+            ? t('proActiveSub')
+            : hasAnnualTrial
+            ? t('paywallSubtitle', { price: yearlyPrice })
+            : t('paywallSubtitleNoTrial', { price: yearlyPrice })}
         </Text>
 
         <View style={styles.benefits}>
@@ -204,67 +357,114 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
           ))}
         </View>
 
-        <View style={styles.plansRow}>
-          <Pressable
-            onPress={() => setSelectedPlan('weekly')}
-            style={[
-              styles.planCard,
-              selectedPlan === 'weekly' && styles.planCardActive,
-            ]}
-          >
-            <Text style={styles.planName}>{t('weeklyPlan')}</Text>
-            <Text style={styles.planPriceWeekly}>{weeklyPrice}</Text>
-            <Text style={styles.planSub}>{t('perWeek')}</Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => setSelectedPlan('yearly')}
-            style={[
-              styles.planCardYearly,
-              selectedPlan === 'yearly' && styles.planCardActive,
-            ]}
-          >
-            <View style={styles.bestValueBadge}>
-              <Text style={styles.bestValueText}>{t('bestValue')}</Text>
+        {isPro ? (
+          <View style={styles.activeProBox}>
+            <Ionicons
+              name="checkmark-circle"
+              size={22}
+              color={COLORS.safe}
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.activeProTitle}>{t('proActiveTitle')}</Text>
+              <Text style={styles.activeProDesc}>
+                {proPlan === 'weekly' ? t('weeklyPlan') : t('yearlyPlan')}
+              </Text>
             </View>
-            <Text
-              style={[
-                styles.planName,
-                selectedPlan === 'yearly' && { color: COLORS.primaryDark },
-              ]}
-            >
-              {t('yearlyPlan')}
-            </Text>
-            <Text style={styles.planPriceYearly}>{yearlyPrice}</Text>
-            <Text style={styles.planUnitYearly}>{t('perYear')}</Text>
-            <Text style={styles.planTrialBadge}>{t('freeTrialBadge')}</Text>
-          </Pressable>
-        </View>
+          </View>
+        ) : (
+          <>
+            <View style={styles.plansRow}>
+              <Pressable
+                onPress={() => setSelectedPlan('weekly')}
+                style={[
+                  styles.planCard,
+                  selectedPlan === 'weekly' && styles.planCardActive,
+                ]}
+              >
+                <Text style={styles.planName}>{t('weeklyPlan')}</Text>
+                <Text style={styles.planPriceWeekly}>{weeklyPrice}</Text>
+                <Text style={styles.planSub}>{t('perWeek')}</Text>
+              </Pressable>
 
-        <View style={styles.billingBox}>
-          <Text style={styles.billingText}>
-            {selectedPlan === 'yearly'
-              ? t('billingYearly', { price: yearlyPrice })
-              : t('billingWeekly', { price: weeklyPrice })}
-          </Text>
-        </View>
+              <Pressable
+                onPress={() => setSelectedPlan('yearly')}
+                style={[
+                  styles.planCardYearly,
+                  selectedPlan === 'yearly' && styles.planCardActive,
+                ]}
+              >
+                <View style={styles.bestValueBadge}>
+                  <Text style={styles.bestValueText}>{t('bestValue')}</Text>
+                </View>
+                <Text
+                  style={[
+                    styles.planName,
+                    selectedPlan === 'yearly' && { color: COLORS.primaryDark },
+                  ]}
+                >
+                  {t('yearlyPlan')}
+                </Text>
+                <Text style={styles.planPriceYearly}>{yearlyPrice}</Text>
+                <Text style={styles.planUnitYearly}>{t('perYear')}</Text>
+                {hasAnnualTrial ? (
+                  <Text style={styles.planTrialBadge}>
+                    {t('freeTrialBadge')}
+                  </Text>
+                ) : null}
+              </Pressable>
+            </View>
+
+            {liveRC && !loadingOfferings && offeringsError ? (
+              <Pressable
+                onPress={() => loadOfferings().catch(() => undefined)}
+                style={styles.retryRow}
+              >
+                <Ionicons
+                  name="refresh"
+                  size={15}
+                  color={COLORS.amberText}
+                />
+                <Text style={styles.retryText}>
+                  {t('offeringsUnavailableTitle')} • {t('retry')}
+                </Text>
+              </Pressable>
+            ) : null}
+
+            <View style={styles.billingBox}>
+              <Text style={styles.billingText}>
+                {selectedPlan === 'yearly'
+                  ? hasAnnualTrial
+                    ? t('billingYearly', { price: yearlyPrice })
+                    : t('billingYearlyNoTrial', { price: yearlyPrice })
+                  : t('billingWeekly', { price: weeklyPrice })}
+              </Text>
+            </View>
+          </>
+        )}
       </ScrollView>
 
       <View style={styles.footer}>
         <Pressable
           onPress={handlePurchase}
-          disabled={busy}
+          disabled={busy || (liveRC && loadingOfferings && !isPro)}
           style={({ pressed }) => [
             styles.ctaBtn,
             pressed && !busy && { opacity: 0.92 },
+            busy || (liveRC && loadingOfferings && !isPro)
+              ? { opacity: 0.72 }
+              : null,
           ]}
         >
-          {busy ? (
+          {busy || (liveRC && loadingOfferings && !isPro) ? (
             <ActivityIndicator color={COLORS.white} />
           ) : (
             <Text style={styles.ctaText}>
-              {selectedPlan === 'yearly'
-                ? t('startFreeTrial')
+              {isPro
+                ? t('manageSubscription')
+                : selectedPlan === 'yearly'
+                ? hasAnnualTrial
+                  ? t('startFreeTrial')
+                  : t('continueYearly', { price: yearlyPrice })
                 : t('continueWeekly', { price: weeklyPrice })}
             </Text>
           )}
@@ -276,18 +476,14 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
           </Pressable>
           <Text style={styles.dot}>•</Text>
           <Pressable
-            onPress={() =>
-              openExternalUrl(TERMS_OF_USE_URL, `Visit ${TERMS_OF_USE_URL}`)
-            }
+            onPress={() => handleOpenLink(TERMS_OF_USE_URL)}
             hitSlop={6}
           >
             <Text style={styles.footerLink}>{t('termsEula')}</Text>
           </Pressable>
           <Text style={styles.dot}>•</Text>
           <Pressable
-            onPress={() =>
-              openExternalUrl(PRIVACY_POLICY_URL, `Visit ${PRIVACY_POLICY_URL}`)
-            }
+            onPress={() => handleOpenLink(PRIVACY_POLICY_URL)}
             hitSlop={6}
           >
             <Text style={styles.footerLink}>{t('privacyPolicy')}</Text>
@@ -461,6 +657,47 @@ const styles = StyleSheet.create({
     lineHeight: 16.5,
     color: COLORS.textSecondary,
     textAlign: 'center',
+  },
+  activeProBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: COLORS.safeSoft,
+    borderWidth: 1,
+    borderColor: COLORS.safeBorder,
+    borderRadius: RADII.card,
+    padding: 16,
+    marginTop: 6,
+  },
+  activeProTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: COLORS.safeText,
+  },
+  activeProDesc: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  retryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: COLORS.amberBg,
+    borderWidth: 1,
+    borderColor: COLORS.amberBorder,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    marginTop: 12,
+    alignSelf: 'center',
+  },
+  retryText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: COLORS.amberText,
   },
   footer: { paddingHorizontal: 22, paddingTop: 8, paddingBottom: 14, gap: 11 },
   ctaBtn: {

@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useI18n } from '../context/AppContext';
 import { COLORS, RADII } from '../theme/theme';
 
 interface HowScoringModalProps {
@@ -16,42 +17,43 @@ interface HowScoringModalProps {
   onClose: () => void;
 }
 
-const SCORE_FACTORS = [
-  {
-    icon: 'add-circle',
-    color: COLORS.safe,
-    bg: COLORS.safeSoft,
-    title: 'Named Animal Proteins & Natural Nutrients',
-    desc: 'Whole meats (like deboned salmon or turkey), taurine, prebiotics, pumpkin, and natural Vitamin E (mixed tocopherols) raise the 0–100 score.',
-  },
-  {
-    icon: 'alert-circle',
-    color: COLORS.caution,
-    bg: COLORS.cautionSoft,
-    title: 'Fillers & Unnamed By-Products',
-    desc: 'Generic meat by-product meals, wheat gluten, corn gluten meal, soy fillers, and thickeners like carrageenan reduce the score modestly.',
-  },
-  {
-    icon: 'warning',
-    color: COLORS.avoid,
-    bg: COLORS.avoidSoft,
-    title: 'Harsh Additives & Toxic Seasonings',
-    desc: 'Synthetic preservatives (BHA/BHT/ethoxyquin), propylene glycol, artificial dyes, corn syrup, xylitol, and onion/garlic powder carry heavy penalties.',
-  },
-  {
-    icon: 'paw',
-    color: COLORS.primary,
-    bg: COLORS.primarySoft,
-    title: 'Personalized Allergen Matching',
-    desc: 'Any ingredient matching your active pet’s saved allergies (including custom entries) triggers a top red Allergen Alert and lowers the formula rating.',
-  },
-];
-
 export const HowScoringModal: React.FC<HowScoringModalProps> = ({
   visible,
   onClose,
 }) => {
   const insets = useSafeAreaInsets();
+  const { t } = useI18n();
+
+  const scoreFactors = [
+    {
+      icon: 'add-circle' as const,
+      color: COLORS.safe,
+      bg: COLORS.safeSoft,
+      title: t('scoringFactor1Title'),
+      desc: t('scoringFactor1Desc'),
+    },
+    {
+      icon: 'alert-circle' as const,
+      color: COLORS.caution,
+      bg: COLORS.cautionSoft,
+      title: t('scoringFactor2Title'),
+      desc: t('scoringFactor2Desc'),
+    },
+    {
+      icon: 'warning' as const,
+      color: COLORS.avoid,
+      bg: COLORS.avoidSoft,
+      title: t('scoringFactor3Title'),
+      desc: t('scoringFactor3Desc'),
+    },
+    {
+      icon: 'paw' as const,
+      color: COLORS.primary,
+      bg: COLORS.primarySoft,
+      title: t('scoringFactor4Title'),
+      desc: t('scoringFactor4Desc'),
+    },
+  ];
 
   return (
     <Modal
@@ -70,12 +72,12 @@ export const HowScoringModal: React.FC<HowScoringModalProps> = ({
         >
           <View style={styles.handle} />
           <View style={styles.header}>
-            <Text style={styles.title}>How Scoring Works</Text>
+            <Text style={styles.title}>{t('howScoringWorks')}</Text>
             <Pressable
               onPress={onClose}
               style={styles.closeBtn}
               accessibilityRole="button"
-              accessibilityLabel="Close"
+              accessibilityLabel={t('close')}
             >
               <Ionicons name="close" size={20} color={COLORS.textSecondary} />
             </Pressable>
@@ -83,23 +85,18 @@ export const HowScoringModal: React.FC<HowScoringModalProps> = ({
 
           <ScrollView showsVerticalScrollIndicator={false}>
             <Text style={styles.intro}>
-              Every pet food label starts at a neutral baseline of{' '}
-              <Text style={styles.bold}>68 / 100</Text> and adjusts based on
-              ingredient quality, additives, and your pet’s individual allergy
-              profile.
+              {t('scoringIntroBefore')}
+              <Text style={styles.bold}>68 / 100</Text>
+              {t('scoringIntroAfter')}
             </Text>
 
             <View style={styles.factors}>
-              {SCORE_FACTORS.map((item) => (
+              {scoreFactors.map((item) => (
                 <View key={item.title} style={styles.factorCard}>
                   <View
                     style={[styles.iconCircle, { backgroundColor: item.bg }]}
                   >
-                    <Ionicons
-                      name={item.icon as keyof typeof Ionicons.glyphMap}
-                      size={20}
-                      color={item.color}
-                    />
+                    <Ionicons name={item.icon} size={20} color={item.color} />
                   </View>
                   <View style={styles.factorBody}>
                     <Text style={styles.factorTitle}>{item.title}</Text>
@@ -110,12 +107,12 @@ export const HowScoringModal: React.FC<HowScoringModalProps> = ({
             </View>
 
             <View style={styles.legendCard}>
-              <Text style={styles.legendTitle}>SCORE RANGES</Text>
+              <Text style={styles.legendTitle}>{t('scoringRangesTitle')}</Text>
               <View style={styles.legendRow}>
                 <View style={[styles.dot, { backgroundColor: COLORS.safe }]} />
                 <Text style={styles.legendText}>
-                  <Text style={styles.bold}>72–100 (SAFE):</Text> Strong named
-                  ingredients, no saved allergen matches
+                  <Text style={styles.bold}>{t('scoringRangeSafeBold')}</Text>{' '}
+                  {t('scoringRangeSafeDesc')}
                 </Text>
               </View>
               <View style={styles.legendRow}>
@@ -123,23 +120,20 @@ export const HowScoringModal: React.FC<HowScoringModalProps> = ({
                   style={[styles.dot, { backgroundColor: COLORS.caution }]}
                 />
                 <Text style={styles.legendText}>
-                  <Text style={styles.bold}>45–71 (CAUTION):</Text> Mixed
-                  quality or filler-heavy formula
+                  <Text style={styles.bold}>{t('scoringRangeCautionBold')}</Text>{' '}
+                  {t('scoringRangeCautionDesc')}
                 </Text>
               </View>
               <View style={styles.legendRow}>
                 <View style={[styles.dot, { backgroundColor: COLORS.avoid }]} />
                 <Text style={styles.legendText}>
-                  <Text style={styles.bold}>0–44 or Allergen (AVOID):</Text>{' '}
-                  Harsh additives or matched pet allergy
+                  <Text style={styles.bold}>{t('scoringRangeAvoidBold')}</Text>{' '}
+                  {t('scoringRangeAvoidDesc')}
                 </Text>
               </View>
             </View>
 
-            <Text style={styles.disclaimer}>
-              For informational reference only — always consult a licensed
-              veterinarian for specialized medical or prescription diets.
-            </Text>
+            <Text style={styles.disclaimer}>{t('scoringDisclaimer')}</Text>
           </ScrollView>
 
           <Pressable
@@ -149,7 +143,7 @@ export const HowScoringModal: React.FC<HowScoringModalProps> = ({
               pressed && { opacity: 0.9 },
             ]}
           >
-            <Text style={styles.doneText}>Got It</Text>
+            <Text style={styles.doneText}>{t('gotIt')}</Text>
           </Pressable>
         </Pressable>
       </Pressable>

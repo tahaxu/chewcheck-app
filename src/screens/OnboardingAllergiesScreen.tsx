@@ -13,7 +13,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import { OnboardingProgressBar } from '../components/OnboardingProgressBar';
-import { useApp } from '../context/AppContext';
+import { useApp, useI18n } from '../context/AppContext';
+import {
+  getLocalizedAllergyLabel,
+  getLocalizedHealthTagLabel,
+} from '../i18n/translations';
 import {
   COMMON_ALLERGIES,
   OPTIONAL_HEALTH_TAGS,
@@ -32,6 +36,7 @@ export const OnboardingAllergiesScreen: React.FC<Props> = ({
 }) => {
   const { draft } = route.params;
   const { addPet, updatePet } = useApp();
+  const { t } = useI18n();
 
   const [selectedAllergies, setSelectedAllergies] = useState<string[]>(
     draft.allergies
@@ -80,7 +85,7 @@ export const OnboardingAllergiesScreen: React.FC<Props> = ({
 
   const toggleTag = (tag: OptionalHealthTag) => {
     setSelectedTags((prev) =>
-      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+      prev.includes(tag) ? prev.filter((tg) => tg !== tag) : [...prev, tag]
     );
   };
 
@@ -143,9 +148,9 @@ export const OnboardingAllergiesScreen: React.FC<Props> = ({
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
-          <Text style={styles.title}>Allergies &amp; sensitivities</Text>
+          <Text style={styles.title}>{t('onboardingAllergiesTitle')}</Text>
           <Text style={styles.subtitle}>
-            We&apos;ll highlight matches at the top of scanned pet food labels.
+            {t('onboardingAllergiesSubtitle')}
           </Text>
 
           <View style={styles.chipsWrap}>
@@ -165,7 +170,7 @@ export const OnboardingAllergiesScreen: React.FC<Props> = ({
                       active && styles.chipTextActive,
                     ]}
                   >
-                    {allergy}
+                    {getLocalizedAllergyLabel(allergy, t)}
                   </Text>
                 </Pressable>
               );
@@ -176,7 +181,7 @@ export const OnboardingAllergiesScreen: React.FC<Props> = ({
             <TextInput
               value={customInput}
               onChangeText={setCustomInput}
-              placeholder="+ Custom allergy"
+              placeholder={t('onboardingCustomAllergyPlaceholder')}
               placeholderTextColor={COLORS.textMuted}
               style={styles.customInput}
               returnKeyType="done"
@@ -189,11 +194,13 @@ export const OnboardingAllergiesScreen: React.FC<Props> = ({
                 pressed && { opacity: 0.85 },
               ]}
             >
-              <Text style={styles.addBtnText}>Add</Text>
+              <Text style={styles.addBtnText}>{t('add')}</Text>
             </Pressable>
           </View>
 
-          <Text style={styles.sectionLabel}>OPTIONAL TAGS</Text>
+          <Text style={styles.sectionLabel}>
+            {t('onboardingOptionalTagsField')}
+          </Text>
           <View style={styles.chipsWrap}>
             {OPTIONAL_HEALTH_TAGS.map((tag) => {
               const active = selectedTags.includes(tag);
@@ -211,7 +218,7 @@ export const OnboardingAllergiesScreen: React.FC<Props> = ({
                       active && styles.chipTextActive,
                     ]}
                   >
-                    {tag}
+                    {getLocalizedHealthTagLabel(tag, t)}
                   </Text>
                 </Pressable>
               );
@@ -227,7 +234,7 @@ export const OnboardingAllergiesScreen: React.FC<Props> = ({
               pressed && { opacity: 0.85 },
             ]}
           >
-            <Text style={styles.backText}>Back</Text>
+            <Text style={styles.backText}>{t('back')}</Text>
           </Pressable>
           <Pressable
             onPress={handleFinish}
@@ -238,8 +245,8 @@ export const OnboardingAllergiesScreen: React.FC<Props> = ({
           >
             <Text style={styles.createText}>
               {draft.mode === 'onboarding'
-                ? 'Create Safety Profile'
-                : 'Save Pet Profile'}
+                ? t('onboardingCreateProfileBtn')
+                : t('savePetProfile')}
             </Text>
           </Pressable>
         </View>

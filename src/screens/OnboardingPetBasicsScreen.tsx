@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -16,12 +15,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { RootStackParamList } from '../navigation/types';
 import { OnboardingProgressBar } from '../components/OnboardingProgressBar';
 import { BreedPickerModal } from '../components/BreedPickerModal';
-import {
-  AgeStage,
-  WeightUnit,
-  convertWeight,
-  getAgeStageLabel,
-} from '../types/chewcheck';
+import { useI18n } from '../context/AppContext';
+import { useAppAlert } from '../context/AlertContext';
+import { getLocalizedAgeStageLabel } from '../i18n/translations';
+import { AgeStage, WeightUnit, convertWeight } from '../types/chewcheck';
 import { COLORS, RADII } from '../theme/theme';
 
 type Props = NativeStackScreenProps<
@@ -36,10 +33,13 @@ export const OnboardingPetBasicsScreen: React.FC<Props> = ({
   route,
 }) => {
   const { draft } = route.params;
+  const { t } = useI18n();
+  const { showAlert } = useAppAlert();
+
   const [ageStage, setAgeStage] = useState<AgeStage>(draft.ageStage);
   const [weightUnit, setWeightUnit] = useState<WeightUnit>(draft.weightUnit);
   const [weightText, setWeightText] = useState(
-    draft.weight > 0 ? String(draft.weight) : '25'
+    draft.weight > 0 ? String(draft.weight) : draft.weightUnit === 'kg' ? '11' : '25'
   );
   const [breed, setBreed] = useState(draft.breed ?? '');
   const [breedModalVisible, setBreedModalVisible] = useState(false);
@@ -49,9 +49,7 @@ export const OnboardingPetBasicsScreen: React.FC<Props> = ({
     const numeric = parseFloat(weightText.replace(',', '.'));
     if (Number.isFinite(numeric) && numeric > 0) {
       const converted = convertWeight(numeric, weightUnit, nextUnit);
-      setWeightText(
-        Number.isInteger(converted) ? String(converted) : String(converted)
-      );
+      setWeightText(String(converted));
     }
     setWeightUnit(nextUnit);
   };
@@ -59,10 +57,14 @@ export const OnboardingPetBasicsScreen: React.FC<Props> = ({
   const handleContinue = () => {
     const parsed = parseFloat(weightText.replace(',', '.'));
     if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 400) {
-      Alert.alert(
-        'Enter a valid weight',
-        `Please enter ${draft.name}'s approximate weight in ${weightUnit}.`
-      );
+      showAlert({
+        title: t('onboardingInvalidWeightTitle'),
+        message: t('onboardingInvalidWeightBody', {
+          name: draft.name,
+          unit: weightUnit === 'lbs' ? t('lbsUnit') : t('kgUnit'),
+        }),
+        tone: 'warning',
+      });
       return;
     }
 
@@ -90,12 +92,12 @@ export const OnboardingPetBasicsScreen: React.FC<Props> = ({
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
-          <Text style={styles.title}>{draft.name}&apos;s basics</Text>
-          <Text style={styles.subtitle}>
-            Size and age adjust risk wording automatically.
+          <Text style={styles.title}>
+            {t('onboardingBasicsTitle', { name: draft.name })}
           </Text>
+          <Text style={styles.subtitle}>{t('onboardingBasicsSubtitle')}</Text>
 
-          <Text style={styles.fieldLabel}>AGE STAGE</Text>
+          <Text style={styles.fieldLabel}>{t('onboardingAgeStageField')}</Text>
           <View style={styles.ageRow}>
             {AGE_STAGES.map((stage) => {
               const active = ageStage === stage;
@@ -103,20 +105,14 @@ export const OnboardingPetBasicsScreen: React.FC<Props> = ({
                 <Pressable
                   key={stage}
                   onPress={() => setAgeStage(stage)}
-                  style={[
-                    styles.ageBtn,
-                    active && styles.ageBtnActive,
-                  ]}
+                  style={[styles.ageBtn, active && styles.ageBtnActive]}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
                 >
                   <Text
-                    style={[
-                      styles.ageText,
-                      active && styles.ageTextActive,
-                    ]}
+                    style={[styles.ageText, active && styles.ageTextActive]}
                   >
-                    {getAgeStageLabel(stage, draft.species)}
+                    {getLocalizedAgeStageLabel(stage, draft.species, t)}
                   </Text>
                 </Pressable>
               );
@@ -124,7 +120,9 @@ export const OnboardingPetBasicsScreen: React.FC<Props> = ({
           </View>
 
           <View style={styles.weightHeader}>
-            <Text style={styles.fieldLabelInline}>WEIGHT</Text>
+            <Text style={styles.fieldLabelInline}>
+              {t('onboardingWeightField')}
+            </Text>
             <View style={styles.unitToggle}>
               {(['lbs', 'kg'] as WeightUnit[]).map((unit) => {
                 const active = weightUnit === unit;
@@ -132,18 +130,12 @@ export const OnboardingPetBasicsScreen: React.FC<Props> = ({
                   <Pressable
                     key={unit}
                     onPress={() => handleToggleUnit(unit)}
-                    style={[
-                      styles.unitBtn,
-                      active && styles.unitBtnActive,
-                    ]}
+                    style={[styles.unitBtn, active && styles.unitBtnActive]}
                   >
                     <Text
-                      style={[
-                        styles.unitText,
-                        active && styles.unitTextActive,
-                      ]}
+                      style={[styles.unitText, active && styles.unitTextActive]}
                     >
-                      {unit}
+                      {unit === 'lbs' ? t('lbsUnit') : t('kgUnit')}
                     </Text>
                   </Pressable>
                 );
@@ -162,13 +154,13 @@ export const OnboardingPetBasicsScreen: React.FC<Props> = ({
           />
 
           <Text style={[styles.fieldLabel, { marginTop: 22 }]}>
-            BREED (OPTIONAL)
+            {t('onboardingBreedField')}
           </Text>
           <Pressable
             onPress={() => setBreedModalVisible(true)}
             style={styles.dropdown}
             accessibilityRole="button"
-            accessibilityLabel="Select breed"
+            accessibilityLabel={t('onboardingBreedPlaceholder')}
           >
             <Text
               style={[
@@ -176,7 +168,7 @@ export const OnboardingPetBasicsScreen: React.FC<Props> = ({
                 !breed && { color: COLORS.textMuted },
               ]}
             >
-              {breed || 'Select breed (optional)'}
+              {breed || t('onboardingBreedPlaceholder')}
             </Text>
             <Ionicons
               name="chevron-down"
@@ -194,7 +186,7 @@ export const OnboardingPetBasicsScreen: React.FC<Props> = ({
               pressed && { opacity: 0.85 },
             ]}
           >
-            <Text style={styles.backText}>Back</Text>
+            <Text style={styles.backText}>{t('back')}</Text>
           </Pressable>
           <Pressable
             onPress={handleContinue}
@@ -203,7 +195,7 @@ export const OnboardingPetBasicsScreen: React.FC<Props> = ({
               pressed && { opacity: 0.92 },
             ]}
           >
-            <Text style={styles.continueText}>Continue</Text>
+            <Text style={styles.continueText}>{t('continueBtn')}</Text>
           </Pressable>
         </View>
       </KeyboardAvoidingView>
@@ -272,15 +264,17 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.white,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 6,
   },
   ageBtnActive: {
     borderColor: COLORS.primary,
     backgroundColor: COLORS.primarySoft,
   },
   ageText: {
-    fontSize: 14.5,
+    fontSize: 13.5,
     fontWeight: '600',
     color: COLORS.textSecondary,
+    textAlign: 'center',
   },
   ageTextActive: {
     color: COLORS.primaryDark,

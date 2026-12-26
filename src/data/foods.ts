@@ -4,6 +4,8 @@ import {
   PetProfile,
   convertWeight,
 } from '../types/chewcheck';
+import { HUMAN_FOODS_TR } from './foods.tr';
+import { TranslateFn, getLocalizedAllergyLabel } from '../i18n/translations';
 
 export const HUMAN_FOODS: HumanFoodItem[] = [
   // --- Top Pantry & Sweets items matching SearchScreen order ---
@@ -1620,18 +1622,33 @@ export function getHumanFoodById(id: string): HumanFoodItem | undefined {
   return HUMAN_FOODS.find((f) => f.id === id);
 }
 
+function getAllSearchTerms(food: HumanFoodItem): {
+  names: string[];
+  keywords: string[];
+} {
+  const tr = HUMAN_FOODS_TR[food.id];
+  const names = [food.name.toLowerCase(), food.shortName.toLowerCase()];
+  const keywords = food.keywords.map((k) => k.toLowerCase());
+  if (tr) {
+    names.push(tr.name.toLowerCase(), tr.shortName.toLowerCase());
+    for (const k of tr.keywords) keywords.push(k.toLowerCase());
+  }
+  return { names, keywords };
+}
+
 export function findHumanFoodByText(query: string): HumanFoodItem | undefined {
   const q = query.trim().toLowerCase();
   if (!q) return undefined;
   return (
-    HUMAN_FOODS.find((f) => f.name.toLowerCase() === q || f.shortName.toLowerCase() === q) ||
-    HUMAN_FOODS.find((f) => f.keywords.some((k) => k === q)) ||
-    HUMAN_FOODS.find(
-      (f) =>
-        f.name.toLowerCase().includes(q) ||
-        f.shortName.toLowerCase().includes(q) ||
-        f.keywords.some((k) => k.includes(q) || q.includes(k))
-    )
+    HUMAN_FOODS.find((f) => getAllSearchTerms(f).names.includes(q)) ||
+    HUMAN_FOODS.find((f) => getAllSearchTerms(f).keywords.includes(q)) ||
+    HUMAN_FOODS.find((f) => {
+      const terms = getAllSearchTerms(f);
+      return (
+        terms.names.some((n) => n.includes(q)) ||
+        terms.keywords.some((k) => k.includes(q) || q.includes(k))
+      );
+    })
   );
 }
 
@@ -1640,12 +1657,16 @@ export function findHumanFoodByText(query: string): HumanFoodItem | undefined {
  */
 export function findFoodForAlternative(label: string): HumanFoodItem | undefined {
   const normalized = label.toLowerCase().replace(/\(.*?\)/g, '').trim();
-  return HUMAN_FOODS.find(
-    (f) =>
-      f.name.toLowerCase().includes(normalized) ||
-      normalized.includes(f.shortName.toLowerCase()) ||
-      f.keywords.some((k) => normalized.includes(k))
-  );
+  if (!normalized) return undefined;
+  return HUMAN_FOODS.find((f) => {
+    const terms = getAllSearchTerms(f);
+    return (
+      terms.names.some(
+        (n) => n.includes(normalized) || normalized.includes(n)
+      ) ||
+      terms.keywords.some((k) => k === normalized || normalized.includes(k))
+    );
+  });
 }
 
 /**
@@ -1653,41 +1674,62 @@ export function findFoodForAlternative(label: string): HumanFoodItem | undefined
  */
 export function buildPersonalizedFoodRule(
   food: HumanFoodItem,
-  pet: PetProfile
+  pet: PetProfile,
+  t?: TranslateFn
 ): FoodRule {
   const base = pet.species === 'dog' ? food.dog : food.cat;
   const weightKg = convertWeight(pet.weight, pet.weightUnit, 'kg');
-  const name = pet.name.trim() || 'your pet';
+  const name = pet.name.trim() || (t ? t('fallbackPetName') : 'your pet');
 
   const tipExtras: string[] = [];
   const whyExtras: string[] = [];
 
   if (base.verdict === 'avoid' && weightKg <= 7) {
     whyExtras.push(
-      `Because ${name} is smaller (${pet.weight} ${pet.weightUnit}), even a tiny amount can reach dangerous levels faster.`
+      t
+        ? t('ruleSmallWeightWarning', {
+            name,
+            weight: pet.weight,
+            unit: pet.weightUnit,
+          })
+        : `Because ${name} is smaller (${pet.weight} ${pet.weightUnit}), even a tiny amount can reach dangerous levels faster.`
     );
   }
   if (pet.ageStage === 'puppy_kitten') {
-    const young = pet.species === 'dog' ? 'puppies' : 'kittens';
+    const young = t
+      ? pet.species === 'dog'
+        ? t('puppy')
+        : t('kitten')
+      : pet.species === 'dog'
+      ? 'puppies'
+      : 'kittens';
     tipExtras.push(
-      `Extra caution for ${young}: sensitive stomachs and growing bodies react more strongly.`
+      t
+        ? t('rulePuppyKittenTip', { young })
+        : `Extra caution for ${young}: sensitive stomachs and growing bodies react more strongly.`
     );
   }
   if (pet.ageStage === 'senior' || pet.tags.includes('Senior / Kidney Care')) {
     if (food.category === 'Dairy' || food.category === 'Meat & Fish' || food.id === 'salt') {
       tipExtras.push(
-        'Watch sodium and fat closely to support senior kidney comfort.'
+        t
+          ? t('ruleSeniorKidneyTip')
+          : 'Watch sodium and fat closely to support senior kidney comfort.'
       );
     }
   }
   if (pet.tags.includes('Weight Control') && base.verdict !== 'avoid') {
     tipExtras.push(
-      'Keep portions extra small to stay aligned with weight control goals.'
+      t
+        ? t('ruleWeightControlTip')
+        : 'Keep portions extra small to stay aligned with weight control goals.'
     );
   }
   if (pet.tags.includes('Sensitive Stomach') && base.verdict !== 'avoid') {
     tipExtras.push(
-      'Introduce only a tiny bite first to check stomach tolerance.'
+      t
+        ? t('ruleSensitiveStomachTip')
+        : 'Introduce only a tiny bite first to check stomach tolerance.'
     );
   }
 
@@ -1696,20 +1738,25 @@ export function buildPersonalizedFoodRule(
   const matchedAllergy = pet.allergies.find((a) => {
     const al = a.trim().toLowerCase();
     if (!al || al === 'none / not sure') return false;
-    if (al === 'dairy') return food.category === 'Dairy' || lowerName.includes('milk') || lowerName.includes('cheese') || lowerName.includes('yogurt');
+    if (al === 'dairy') return food.category === 'Dairy' || lowerName.includes('milk') || lowerName.includes('cheese') || lowerName.includes('yogurt') || lowerName.includes('süt') || lowerName.includes('peynir') || lowerName.includes('yoğurt');
     if (al === 'grain / wheat') return food.id === 'raw-yeast-dough' || food.keywords.some((k) => k.includes('wheat') || k.includes('grain') || k.includes('flour'));
-    if (al === 'fish') return ['cooked-salmon', 'canned-tuna'].includes(food.id) || lowerName.includes('fish') || lowerName.includes('salmon') || lowerName.includes('tuna');
-    if (al === 'chicken') return food.id === 'plain-chicken' || lowerName.includes('chicken');
-    if (al === 'beef') return lowerName.includes('beef');
-    if (al === 'corn') return food.id === 'corn' || lowerName.includes('corn');
-    if (al === 'soy') return lowerName.includes('soy');
+    if (al === 'fish') return ['cooked-salmon', 'canned-tuna'].includes(food.id) || lowerName.includes('fish') || lowerName.includes('salmon') || lowerName.includes('tuna') || lowerName.includes('somon') || lowerName.includes('ton');
+    if (al === 'chicken') return food.id === 'plain-chicken' || lowerName.includes('chicken') || lowerName.includes('tavuk');
+    if (al === 'beef') return lowerName.includes('beef') || lowerName.includes('sığır');
+    if (al === 'corn') return food.id === 'corn' || lowerName.includes('corn') || lowerName.includes('mısır');
+    if (al === 'soy') return lowerName.includes('soy') || lowerName.includes('soya');
     const token = al.split('/')[0].trim();
     return token.length > 0 && lowerName.includes(token);
   });
 
   if (matchedAllergy) {
+    const displayAllergy = t
+      ? getLocalizedAllergyLabel(matchedAllergy, t)
+      : matchedAllergy;
     whyExtras.unshift(
-      `Allergy alert: Matches ${name}'s saved "${matchedAllergy}" sensitivity.`
+      t
+        ? t('ruleAllergyAlert', { name, allergy: displayAllergy })
+        : `Allergy alert: Matches ${name}'s saved "${displayAllergy}" sensitivity.`
     );
   }
 

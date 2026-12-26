@@ -1,9 +1,9 @@
 import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -21,25 +21,23 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { RootStackParamList } from '../navigation/types';
 import { useApp, useI18n } from '../context/AppContext';
+import { useAppAlert, AppAlertOptions } from '../context/AlertContext';
 import { findHumanFoodByText, getHumanFoodById } from '../data/foods';
-import { SAMPLE_PET_LABELS, analyzePetFoodLabel } from '../data/petIngredients';
+import { analyzePetFoodLabel } from '../data/petIngredients';
+import {
+  getLocalizedHumanQuickSamples,
+  getLocalizedSamplePetLabels,
+} from '../data/localizedData';
 import {
   analyzeFoodImageWithAI,
+  analyzeFoodTextWithAI,
   analyzeLabelImageWithAI,
+  getGeminiErrorMessage,
 } from '../services/geminiService';
 import { FREE_FOOD_CHECK_LIMIT } from '../types/chewcheck';
 import { COLORS, RADII } from '../theme/theme';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Scan'>;
-
-const HUMAN_QUICK_SAMPLES = [
-  { id: 'avocado', emoji: '🥑', label: 'Fresh Avocado' },
-  { id: 'chocolate', emoji: '🍫', label: 'Dark Chocolate Bar' },
-  { id: 'grapes-raisins', emoji: '🍇', label: 'Grapes & Raisins' },
-  { id: 'onion', emoji: '🧅', label: 'Onion' },
-  { id: 'cheese', emoji: '🧀', label: 'Cheese' },
-  { id: 'apple', emoji: '🍎', label: 'Apple Slices' },
-] as const;
 
 export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
   const {
@@ -54,6 +52,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
     recordLabelCheck,
   } = useApp();
   const { language, t } = useI18n();
+  const { showAlert } = useAppAlert();
 
   const [mode, setMode] = useState<'human' | 'label'>(
     route.params?.mode ?? defaultScanMode
@@ -69,22 +68,67 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
   const [foodQuery, setFoodQuery] = useState('');
   const [productName, setProductName] = useState('');
   const [ingredientsText, setIngredientsText] = useState('');
+  const [inlineError, setInlineError] = useState<string | null>(null);
+
+  const routeMode = route.params?.mode;
+  const [prevRouteMode, setPrevRouteMode] = useState(routeMode);
+  if (routeMode && routeMode !== prevRouteMode) {
+    setPrevRouteMode(routeMode);
+    setMode(routeMode);
+  }
+
+  const humanQuickSamples = getLocalizedHumanQuickSamples(t);
+  const samplePetLabels = getLocalizedSamplePetLabels(t);
 
   const liveCameraActive = Platform.OS !== 'web' && Boolean(permission?.granted);
 
-  const ensureCheckQuota = (): boolean => {
+  const closeManualModal = () => {
+    setManualModalOpen(false);
+    setInlineError(null);
+  };
+
+  const closeManualAndAlert = (options: AppAlertOptions) => {
+    setManualModalOpen(false);
+    setInlineError(null);
+    setTimeout(() => showAlert(options), Platform.OS === 'ios' ? 180 : 0);
+  };
+
+  const openPermissionAlert = (title: string, message: string) => {
+    showAlert({
+      title,
+      message,
+      tone: 'warning',
+      buttons: [
+        { text: t('cancel'), style: 'cancel' },
+        {
+          text: t('openSettings'),
+          onPress: () => {
+            Linking.openSettings().catch(() => undefined);
+          },
+        },
+      ],
+    });
+  };
+
+  const ensureCheckQuota = (fromManualModal = false): boolean => {
     if (isPro || canPerformFoodCheck) return true;
-    Alert.alert(
-      t('limitFoodReachedTitle'),
-      t('limitFoodReachedBody'),
-      [
+    const alertOpts: AppAlertOptions = {
+      title: t('limitFoodReachedTitle'),
+      message: t('limitFoodReachedBody'),
+      tone: 'pro',
+      buttons: [
         { text: t('cancel'), style: 'cancel' },
         {
           text: t('upgradeToPro'),
           onPress: () => navigation.navigate('Paywall'),
         },
-      ]
-    );
+      ],
+    };
+    if (fromManualModal) {
+      closeManualAndAlert(alertOpts);
+    } else {
+      showAlert(alertOpts);
+    }
     return false;
   };
 
@@ -103,13 +147,22 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
           mimeType: params.mimeType,
           pet: activePet,
           language,
+          t,
         });
         if (!res.ok) {
-          Alert.alert(t('errorTitle'), res.error.message);
+          showAlert({
+            title: t('errorTitle'),
+            message: getGeminiErrorMessage(res.error, t),
+            tone: 'danger',
+          });
           return;
         }
         if (!res.valid) {
-          Alert.alert(t('invalidPhotoTitle'), res.reason);
+          showAlert({
+            title: t('invalidPhotoTitle'),
+            message: res.reason,
+            tone: 'warning',
+          });
           return;
         }
         consumeFoodCheck();
@@ -128,25 +181,36 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
           mimeType: params.mimeType,
           pet: activePet,
           language,
+          t,
         });
         if (!res.ok) {
-          Alert.alert(t('errorTitle'), res.error.message);
+          showAlert({
+            title: t('errorTitle'),
+            message: getGeminiErrorMessage(res.error, t),
+            tone: 'danger',
+          });
           return;
         }
         if (!res.valid) {
-          Alert.alert(t('invalidPhotoTitle'), res.reason);
+          showAlert({
+            title: t('invalidPhotoTitle'),
+            message: res.reason,
+            tone: 'warning',
+          });
           return;
         }
         const analyzed = analyzePetFoodLabel(
           res.ingredientsText,
           activePet,
-          res.productName
+          res.productName,
+          { t, language }
         );
         if (analyzed.ingredients.length === 0) {
-          Alert.alert(
-            t('invalidPhotoTitle'),
-            'Could not extract ingredients from this label. Try taking a clearer photo.'
-          );
+          showAlert({
+            title: t('invalidPhotoTitle'),
+            message: t('invalidLabelGeneric'),
+            tone: 'warning',
+          });
           return;
         }
         consumeFoodCheck();
@@ -161,16 +225,17 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const handleEnableCamera = async () => {
     if (Platform.OS === 'web') {
+      setInlineError(null);
       setManualModalOpen(true);
       return;
     }
     try {
       const res = await requestPermission();
       if (!res.granted) {
-        Alert.alert(t('cameraPermTitle'), t('cameraPermBody'));
+        openPermissionAlert(t('cameraPermTitle'), t('cameraPermBody'));
       }
     } catch {
-      Alert.alert(t('cameraPermTitle'), t('cameraPermBody'));
+      openPermissionAlert(t('cameraPermTitle'), t('cameraPermBody'));
     }
   };
 
@@ -187,7 +252,11 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
         quality: 0.55,
       });
       if (!photo?.base64) {
-        Alert.alert(t('errorTitle'), 'Could not capture image data. Please try again.');
+        showAlert({
+          title: t('errorTitle'),
+          message: t('captureFailedError'),
+          tone: 'danger',
+        });
         return;
       }
       await runAiImageAnalysis({
@@ -196,7 +265,11 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
         uri: photo.uri,
       });
     } catch {
-      Alert.alert(t('errorTitle'), 'Camera capture failed. Try Gallery or Quick Test Samples.');
+      showAlert({
+        title: t('errorTitle'),
+        message: t('cameraCaptureError'),
+        tone: 'danger',
+      });
     }
   };
 
@@ -206,7 +279,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
     try {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert(t('photosPermTitle'), t('photosPermBody'));
+        openPermissionAlert(t('photosPermTitle'), t('photosPermBody'));
         return;
       }
       const picked = await ImagePicker.launchImageLibraryAsync({
@@ -217,7 +290,11 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
       if (!picked.canceled && picked.assets?.length > 0) {
         const asset = picked.assets[0];
         if (!asset.base64) {
-          Alert.alert(t('errorTitle'), 'Could not read image data from gallery.');
+          showAlert({
+            title: t('errorTitle'),
+            message: t('galleryReadError'),
+            tone: 'danger',
+          });
           return;
         }
         await runAiImageAnalysis({
@@ -227,7 +304,11 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
         });
       }
     } catch {
-      Alert.alert(t('errorTitle'), 'Could not open your photo library.');
+      showAlert({
+        title: t('errorTitle'),
+        message: t('galleryOpenError'),
+        tone: 'danger',
+      });
     }
   };
 
@@ -246,55 +327,94 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const handleQuickLabelSample = (ingredients: string, title: string) => {
     if (!ensureCheckQuota()) return;
-    const result = analyzePetFoodLabel(ingredients, activePet, title);
+    const result = analyzePetFoodLabel(ingredients, activePet, title, {
+      t,
+      language,
+    });
     consumeFoodCheck();
     recordLabelCheck(result);
     navigation.navigate('LabelResult', { result });
   };
 
-  const handleAnalyzeManualFood = () => {
+  const handleAnalyzeManualFood = async () => {
     const query = foodQuery.trim();
-    if (!query) return;
-    if (!ensureCheckQuota()) return;
-    const found = findHumanFoodByText(query);
-    if (!found) {
-      Alert.alert(
-        t('noMatchesTitle'),
-        t('noMatchesSub'),
-        [
-          { text: t('cancel'), style: 'cancel' },
-          {
-            text: t('tabSearch'),
-            onPress: () => {
-              setManualModalOpen(false);
-              navigation.navigate('MainTabs', {
-                screen: 'Search',
-                params: { initialQuery: query },
-              } as never);
-            },
-          },
-        ]
-      );
+    if (!query) {
+      setInlineError(t('manualFoodEmptyError'));
       return;
     }
-    setManualModalOpen(false);
-    setFoodQuery('');
-    consumeFoodCheck();
-    recordHumanFoodCheck(found, activePet, 'QUICK CHECK');
-    navigation.navigate('HumanFoodResult', {
-      itemType: 'human_food',
-      itemId: found.id,
-      source: 'QUICK CHECK',
-    });
+    if (!ensureCheckQuota(true)) return;
+
+    const found = findHumanFoodByText(query);
+    if (found) {
+      closeManualModal();
+      setFoodQuery('');
+      consumeFoodCheck();
+      recordHumanFoodCheck(found, activePet, 'QUICK CHECK');
+      navigation.navigate('HumanFoodResult', {
+        itemType: 'human_food',
+        itemId: found.id,
+        source: 'QUICK CHECK',
+      });
+      return;
+    }
+
+    // Fallback to AI text analysis for foods not in the offline database.
+    closeManualModal();
+    setAnalyzing(true);
+    try {
+      const res = await analyzeFoodTextWithAI({
+        query,
+        pet: activePet,
+        language,
+        t,
+      });
+      if (!res.ok) {
+        showAlert({
+          title: t('errorTitle'),
+          message: getGeminiErrorMessage(res.error, t),
+          tone: 'danger',
+        });
+        return;
+      }
+      if (!res.valid) {
+        showAlert({
+          title: t('invalidSearchTitle'),
+          message: res.reason,
+          tone: 'warning',
+        });
+        return;
+      }
+      setFoodQuery('');
+      consumeFoodCheck();
+      saveAiFood(res.food);
+      recordHumanFoodCheck(res.food, activePet, 'AI ANALYSIS');
+      navigation.navigate('HumanFoodResult', {
+        itemType: 'human_food',
+        itemId: res.food.id,
+        source: 'AI ANALYSIS',
+        aiFood: res.food,
+      });
+    } finally {
+      setAnalyzing(false);
+    }
   };
 
   const handleAnalyzeManualLabel = () => {
     const text = ingredientsText.trim();
-    if (text.length < 4) return;
-    if (!ensureCheckQuota()) return;
-    const result = analyzePetFoodLabel(text, activePet, productName);
-    if (result.ingredients.length === 0) return;
-    setManualModalOpen(false);
+    if (text.length < 4) {
+      setInlineError(t('manualLabelTooShortError'));
+      return;
+    }
+    if (!ensureCheckQuota(true)) return;
+    const result = analyzePetFoodLabel(text, activePet, productName, {
+      t,
+      language,
+    });
+    if (result.ingredients.length === 0) {
+      setInlineError(t('manualLabelEmptyError'));
+      return;
+    }
+    closeManualModal();
     setIngredientsText('');
     setProductName('');
     consumeFoodCheck();
@@ -332,7 +452,10 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
 
           <View style={styles.modePill}>
             <Pressable
-              onPress={() => setMode('human')}
+              onPress={() => {
+                setMode('human');
+                setInlineError(null);
+              }}
               style={[
                 styles.modeSegment,
                 mode === 'human' && styles.modeSegmentActive,
@@ -348,7 +471,10 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
               </Text>
             </Pressable>
             <Pressable
-              onPress={() => setMode('label')}
+              onPress={() => {
+                setMode('label');
+                setInlineError(null);
+              }}
               style={[
                 styles.modeSegment,
                 mode === 'label' && styles.modeSegmentActive,
@@ -435,7 +561,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
             contentContainerStyle={styles.samplesRow}
           >
             {mode === 'human'
-              ? HUMAN_QUICK_SAMPLES.map((s) => (
+              ? humanQuickSamples.map((s) => (
                   <Pressable
                     key={s.id}
                     onPress={() => handleQuickHumanSample(s.id)}
@@ -448,7 +574,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
                     <Text style={styles.sampleText}>{s.label}</Text>
                   </Pressable>
                 ))
-              : SAMPLE_PET_LABELS.map((s, idx) => (
+              : samplePetLabels.map((s) => (
                   <Pressable
                     key={s.id}
                     onPress={() =>
@@ -459,9 +585,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
                       pressed && { backgroundColor: '#263449' },
                     ]}
                   >
-                    <Text style={styles.sampleEmoji}>
-                      {idx === 0 ? '🐟' : idx === 1 ? '🍗' : '⚠️'}
-                    </Text>
+                    <Text style={styles.sampleEmoji}>{s.emoji}</Text>
                     <Text style={styles.sampleText}>{s.title}</Text>
                   </Pressable>
                 ))}
@@ -490,13 +614,16 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
               pressed && { transform: [{ scale: 0.94 }] },
             ]}
             accessibilityRole="button"
-            accessibilityLabel="Capture photo"
+            accessibilityLabel={t('capturePhotoA11y')}
           >
             <View style={styles.shutterInner} />
           </Pressable>
 
           <Pressable
-            onPress={() => setManualModalOpen(true)}
+            onPress={() => {
+              setInlineError(null);
+              setManualModalOpen(true);
+            }}
             style={({ pressed }) => [
               styles.bottomSidePill,
               pressed && { opacity: 0.8 },
@@ -534,7 +661,7 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
         visible={manualModalOpen}
         transparent
         animationType="slide"
-        onRequestClose={() => setManualModalOpen(false)}
+        onRequestClose={closeManualModal}
       >
         <KeyboardAvoidingView
           style={styles.modalBackdrop}
@@ -542,19 +669,21 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
         >
           <Pressable
             style={styles.modalBackdropTap}
-            onPress={() => setManualModalOpen(false)}
+            onPress={closeManualModal}
           />
           <View style={styles.modalSheet}>
             <View style={styles.modalHandle} />
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
+              <Text style={styles.modalTitle} numberOfLines={2}>
                 {mode === 'human'
                   ? t('checkFoodFor', { name: activePet.name })
                   : t('pasteLabelFor', { name: activePet.name })}
               </Text>
               <Pressable
-                onPress={() => setManualModalOpen(false)}
+                onPress={closeManualModal}
                 style={styles.modalClose}
+                accessibilityRole="button"
+                accessibilityLabel={t('close')}
               >
                 <Ionicons name="close" size={18} color="#CBD5E1" />
               </Pressable>
@@ -564,16 +693,29 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
               <>
                 <TextInput
                   value={foodQuery}
-                  onChangeText={setFoodQuery}
+                  onChangeText={(txt) => {
+                    setFoodQuery(txt);
+                    if (inlineError) setInlineError(null);
+                  }}
                   placeholder={t('typeFoodPlaceholder')}
                   placeholderTextColor="#64748B"
                   style={styles.darkInput}
                   autoFocus
                   returnKeyType="search"
-                  onSubmitEditing={handleAnalyzeManualFood}
+                  onSubmitEditing={() => {
+                    handleAnalyzeManualFood().catch(() => undefined);
+                  }}
                 />
+                {inlineError ? (
+                  <View style={styles.inlineErrorBanner}>
+                    <Ionicons name="alert-circle" size={16} color="#FCA5A5" />
+                    <Text style={styles.inlineErrorText}>{inlineError}</Text>
+                  </View>
+                ) : null}
                 <Pressable
-                  onPress={handleAnalyzeManualFood}
+                  onPress={() => {
+                    handleAnalyzeManualFood().catch(() => undefined);
+                  }}
                   style={styles.modalSubmitBtn}
                 >
                   <Text style={styles.modalSubmitText}>{t('checkSafety')}</Text>
@@ -590,13 +732,22 @@ export const ScanScreen: React.FC<Props> = ({ navigation, route }) => {
                 />
                 <TextInput
                   value={ingredientsText}
-                  onChangeText={setIngredientsText}
+                  onChangeText={(txt) => {
+                    setIngredientsText(txt);
+                    if (inlineError) setInlineError(null);
+                  }}
                   placeholder={t('pasteIngredientsPlaceholder')}
                   placeholderTextColor="#64748B"
                   style={styles.darkTextArea}
                   multiline
                   textAlignVertical="top"
                 />
+                {inlineError ? (
+                  <View style={styles.inlineErrorBanner}>
+                    <Ionicons name="alert-circle" size={16} color="#FCA5A5" />
+                    <Text style={styles.inlineErrorText}>{inlineError}</Text>
+                  </View>
+                ) : null}
                 <Pressable
                   onPress={handleAnalyzeManualLabel}
                   style={styles.modalSubmitBtn}
@@ -882,6 +1033,8 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   modalTitle: {
+    flex: 1,
+    marginRight: 10,
     fontSize: 18,
     fontWeight: '800',
     color: COLORS.white,
@@ -916,6 +1069,24 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     color: COLORS.white,
     marginBottom: 12,
+  },
+  inlineErrorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(127, 29, 29, 0.45)',
+    borderWidth: 1,
+    borderColor: 'rgba(248, 113, 113, 0.5)',
+    borderRadius: RADII.input,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  inlineErrorText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#FECACA',
   },
   modalSubmitBtn: {
     backgroundColor: COLORS.primary,

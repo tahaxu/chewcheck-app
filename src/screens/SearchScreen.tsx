@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,9 +16,20 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { useApp, useI18n } from '../context/AppContext';
+import { useAppAlert } from '../context/AlertContext';
 import { HUMAN_FOODS, buildPersonalizedFoodRule } from '../data/foods';
+import { HUMAN_FOODS_TR } from '../data/foods.tr';
 import { PET_INGREDIENTS } from '../data/petIngredients';
-import { analyzeFoodTextWithAI } from '../services/geminiService';
+import { PET_INGREDIENTS_TR } from '../data/petIngredients.tr';
+import {
+  getLocalizedHumanFood,
+  getLocalizedPetIngredient,
+} from '../data/localizedData';
+import { getLocalizedCategoryLabel } from '../i18n/translations';
+import {
+  analyzeFoodTextWithAI,
+  getGeminiErrorMessage,
+} from '../services/geminiService';
 import { PetSwitcherModal } from '../components/PetSwitcherModal';
 import {
   BROWSE_CATEGORIES,
@@ -44,6 +55,7 @@ interface UnifiedEntry {
   name: string;
   subtitle: string;
   category: string;
+  localizedCategory: string;
   keywords: string[];
   verdict: Verdict;
   aiFood?: HumanFoodItem;
@@ -64,6 +76,7 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
     recordPetIngredientCheck,
   } = useApp();
   const { language, t } = useI18n();
+  const { showAlert } = useAppAlert();
 
   const [query, setQuery] = useState(route.params?.initialQuery ?? '');
   const [filter, setFilter] = useState<FilterKey>('all');
@@ -71,6 +84,15 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
     useState<BrowseCategory | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [aiSearching, setAiSearching] = useState(false);
+
+  const routeInitialQuery = route.params?.initialQuery;
+  const [prevRouteQuery, setPrevRouteQuery] = useState(routeInitialQuery);
+  if (routeInitialQuery !== prevRouteQuery) {
+    setPrevRouteQuery(routeInitialQuery);
+    if (routeInitialQuery !== undefined) {
+      setQuery(routeInitialQuery);
+    }
+  }
 
   const FILTERS: { key: FilterKey; label: string }[] = [
     { key: 'all', label: t('filterAll') },
@@ -81,33 +103,21 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
     { key: 'avoid', label: t('filterAvoid') },
   ];
 
-  const categoryLabel = (cat: BrowseCategory) => {
-    switch (cat) {
-      case 'Fruits':
-        return t('catFruits');
-      case 'Vegetables':
-        return t('catVegetables');
-      case 'Meat & Fish':
-        return t('catMeatFish');
-      case 'Dairy':
-        return t('catDairy');
-      case 'Nuts & Seeds':
-        return t('catNutsSeeds');
-      case 'Seasonings':
-        return t('catSeasonings');
-    }
-  };
+  const categoryLabel = (cat: BrowseCategory) =>
+    getLocalizedCategoryLabel(cat, t);
 
   const allEntries = useMemo<UnifiedEntry[]>(() => {
     const aiEntries: UnifiedEntry[] = aiFoods.map((food) => {
-      const rule = buildPersonalizedFoodRule(food, activePet);
+      const rule = buildPersonalizedFoodRule(food, activePet, t);
+      const locCat = getLocalizedCategoryLabel(food.category, t);
       return {
         key: `ai:${food.id}`,
         itemType: 'human_food',
         id: food.id,
         name: food.name,
-        subtitle: `${t('aiAnalysisBadge')} • ${food.category}`,
+        subtitle: `${t('aiAnalysisBadge')} • ${locCat}`,
         category: food.category,
+        localizedCategory: locCat,
         keywords: food.keywords,
         verdict: rule.verdict,
         aiFood: food,
@@ -115,32 +125,57 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
     });
 
     const humanEntries: UnifiedEntry[] = HUMAN_FOODS.map((food) => {
-      const rule = buildPersonalizedFoodRule(food, activePet);
+      const localized = getLocalizedHumanFood(food, language, t);
+      const trItem = HUMAN_FOODS_TR[food.id];
+      const rule = buildPersonalizedFoodRule(localized, activePet, t);
+      const locCat = getLocalizedCategoryLabel(food.category, t);
+      const keywords = Array.from(
+        new Set([
+          ...food.keywords,
+          food.name,
+          food.shortName,
+          ...(trItem ? [trItem.name, trItem.shortName, ...trItem.keywords] : []),
+        ])
+      );
       return {
         key: `h:${food.id}`,
         itemType: 'human_food',
         id: food.id,
-        name: food.name,
-        subtitle: `Human Food • ${food.category}`,
+        name: localized.name,
+        subtitle: `${t('humanFoodLabel')} • ${locCat}`,
         category: food.category,
-        keywords: food.keywords,
+        localizedCategory: locCat,
+        keywords,
         verdict: rule.verdict,
       };
     });
 
-    const petEntries: UnifiedEntry[] = PET_INGREDIENTS.map((ing) => ({
-      key: `p:${ing.id}`,
-      itemType: 'pet_ingredient',
-      id: ing.id,
-      name: ing.name,
-      subtitle: `Pet Ingredient • ${ing.category}`,
-      category: ing.category,
-      keywords: ing.keywords,
-      verdict: ing.verdict,
-    }));
+    const petEntries: UnifiedEntry[] = PET_INGREDIENTS.map((ing) => {
+      const localized = getLocalizedPetIngredient(ing, language);
+      const trItem = PET_INGREDIENTS_TR[ing.id];
+      const locCat = getLocalizedCategoryLabel(ing.category, t);
+      const keywords = Array.from(
+        new Set([
+          ...ing.keywords,
+          ing.name,
+          ...(trItem ? [trItem.name, ...trItem.keywords] : []),
+        ])
+      );
+      return {
+        key: `p:${ing.id}`,
+        itemType: 'pet_ingredient',
+        id: ing.id,
+        name: localized.name,
+        subtitle: `${t('petIngredientLabel')} • ${locCat}`,
+        category: ing.category,
+        localizedCategory: locCat,
+        keywords,
+        verdict: ing.verdict,
+      };
+    });
 
     return [...aiEntries, ...humanEntries, ...petEntries];
-  }, [activePet, aiFoods, t]);
+  }, [activePet, aiFoods, language, t]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -171,6 +206,7 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
       return (
         item.name.toLowerCase().includes(q) ||
         item.category.toLowerCase().includes(q) ||
+        item.localizedCategory.toLowerCase().includes(q) ||
         item.keywords.some((k) => k.toLowerCase().includes(q))
       );
     });
@@ -178,17 +214,18 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const ensureSearchQuota = (): boolean => {
     if (isPro || canPerformSearch) return true;
-    Alert.alert(
-      t('limitSearchReachedTitle'),
-      t('limitSearchReachedBody'),
-      [
+    showAlert({
+      title: t('limitSearchReachedTitle'),
+      message: t('limitSearchReachedBody'),
+      tone: 'pro',
+      buttons: [
         { text: t('cancel'), style: 'cancel' },
         {
           text: t('upgradeToPro'),
           onPress: () => navigation.navigate('Paywall'),
         },
-      ]
-    );
+      ],
+    });
     return false;
   };
 
@@ -197,19 +234,29 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
     if (q.length < 2 || aiSearching) return;
     if (!ensureSearchQuota()) return;
 
+    Keyboard.dismiss();
     setAiSearching(true);
     try {
       const res = await analyzeFoodTextWithAI({
         query: q,
         pet: activePet,
         language,
+        t,
       });
       if (!res.ok) {
-        Alert.alert(t('errorTitle'), res.error.message);
+        showAlert({
+          title: t('errorTitle'),
+          message: getGeminiErrorMessage(res.error, t),
+          tone: 'danger',
+        });
         return;
       }
       if (!res.valid) {
-        Alert.alert(t('invalidSearchTitle'), res.reason);
+        showAlert({
+          title: t('invalidSearchTitle'),
+          message: res.reason,
+          tone: 'warning',
+        });
         return;
       }
       consumeSearchQuery();
@@ -233,12 +280,14 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
       runAiSearch(q);
       return;
     }
-    // Count submitted searches against the 5-search free quota.
-    if (!ensureSearchQuota()) return;
-    consumeSearchQuery();
+    Keyboard.dismiss();
   };
 
   const handleOpenEntry = (entry: UnifiedEntry) => {
+    if (!ensureSearchQuota()) return;
+    if (!isPro) {
+      consumeSearchQuery();
+    }
     if (entry.itemType === 'human_food') {
       const food =
         entry.aiFood ?? HUMAN_FOODS.find((f) => f.id === entry.id);

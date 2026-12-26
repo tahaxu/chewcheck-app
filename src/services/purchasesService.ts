@@ -4,13 +4,21 @@ import Purchases, {
   LOG_LEVEL,
   PACKAGE_TYPE,
   PURCHASES_ERROR_CODE,
+  PurchasesEntitlementInfo,
+  PurchasesOfferings,
   PurchasesPackage,
 } from 'react-native-purchases';
 import { ProPlan } from '../types/chewcheck';
+import { openExternalUrl } from '../constants/legal';
 
 export const PRO_ENTITLEMENT_ID = 'pro';
 export const ANNUAL_PACKAGE_ID = '$rc_annual';
 export const WEEKLY_PACKAGE_ID = '$rc_weekly';
+
+export const IOS_MANAGE_SUBSCRIPTIONS_URL =
+  'https://apps.apple.com/account/subscriptions';
+export const ANDROID_MANAGE_SUBSCRIPTIONS_URL =
+  'https://play.google.com/store/account/subscriptions';
 
 function getRevenueCatApiKey(): string {
   if (typeof process === 'undefined' || !process.env) return '';
@@ -56,17 +64,61 @@ export function initRevenueCat(): boolean {
   }
 }
 
+/**
+ * Async guard that checks Purchases.isConfigured() across Fast Refresh boundaries.
+ */
+export async function ensureRevenueCatConfigured(): Promise<boolean> {
+  if (isConfigured) return true;
+  if (!isLiveRevenueCatAvailable()) return false;
+  try {
+    if (typeof Purchases.isConfigured === 'function') {
+      const already = await Purchases.isConfigured();
+      if (already) {
+        isConfigured = true;
+        return true;
+      }
+    }
+  } catch {
+    // Fall through to configure.
+  }
+  return initRevenueCat();
+}
+
+/**
+ * Finds the active Pro entitlement safely even if renamed in RevenueCat dashboard.
+ */
+export function getActiveProEntitlement(
+  info: CustomerInfo | null | undefined
+): PurchasesEntitlementInfo | null {
+  const active = info?.entitlements?.active;
+  if (!active) return null;
+
+  const exact = active[PRO_ENTITLEMENT_ID];
+  if (exact && exact.isActive !== false) return exact;
+
+  const entries = Object.entries(active);
+  const byName = entries.find(([key, ent]) => {
+    const k = key.toLowerCase();
+    return (k.includes('pro') || k.includes('premium')) && ent?.isActive !== false;
+  });
+  if (byName) return byName[1];
+
+  const anyActive = entries.find(([, ent]) => ent?.isActive);
+  return anyActive ? anyActive[1] : null;
+}
+
 export function hasActiveProEntitlement(
   info: CustomerInfo | null | undefined
 ): boolean {
-  return Boolean(info?.entitlements?.active?.[PRO_ENTITLEMENT_ID]);
+  return Boolean(getActiveProEntitlement(info));
 }
 
 export function shouldCancelTrialReminder(
   info: CustomerInfo | null | undefined
 ): boolean {
-  const proEnt = info?.entitlements?.active?.[PRO_ENTITLEMENT_ID];
+  const proEnt = getActiveProEntitlement(info);
   if (!proEnt) return true;
+  if (proEnt.periodType && proEnt.periodType !== 'TRIAL') return true;
   return proEnt.willRenew === false;
 }
 
@@ -74,7 +126,7 @@ export function inferPlanFromCustomerInfo(
   info: CustomerInfo | null | undefined
 ): ProPlan {
   const productId = (
-    info?.entitlements?.active?.[PRO_ENTITLEMENT_ID]?.productIdentifier ?? ''
+    getActiveProEntitlement(info)?.productIdentifier ?? ''
   ).toLowerCase();
   return productId.includes('week') ? 'weekly' : 'yearly';
 }
@@ -96,25 +148,87 @@ export function packageToProPlan(pkg: PurchasesPackage): ProPlan {
   return combined.includes('week') ? 'weekly' : 'yearly';
 }
 
-export async function getOfferingsSafe(): Promise<{
+export interface OfferingsLoadResult {
+  ok: boolean;
   offeringId: string | null;
   packages: PurchasesPackage[];
-}> {
-  if (!initRevenueCat()) return { offeringId: null, packages: [] };
+  annualPackage: PurchasesPackage | null;
+  weeklyPackage: PurchasesPackage | null;
+  error?: string;
+}
+
+function pickOffering(offerings: PurchasesOfferings) {
+  if (offerings.current) return offerings.current;
+  if (offerings.all?.default) return offerings.all.default;
+  const allList = Object.values(offerings.all ?? {});
+  return allList.length > 0 ? allList[0] : null;
+}
+
+export async function getOfferingsSafe(): Promise<OfferingsLoadResult> {
+  const ready = await ensureRevenueCatConfigured();
+  if (!ready) {
+    return {
+      ok: false,
+      offeringId: null,
+      packages: [],
+      annualPackage: null,
+      weeklyPackage: null,
+      error: 'not_configured',
+    };
+  }
   try {
     const offerings = await Purchases.getOfferings();
-    const current = offerings.current;
+    const current = pickOffering(offerings);
+    const packages = current?.availablePackages ?? [];
+
+    const annualPackage =
+      current?.annual ??
+      packages.find((p) => {
+        const combined = `${p.identifier} ${p.product.identifier}`.toLowerCase();
+        return (
+          p.identifier === ANNUAL_PACKAGE_ID ||
+          p.packageType === PACKAGE_TYPE.ANNUAL ||
+          combined.includes('year') ||
+          combined.includes('annual')
+        );
+      }) ??
+      null;
+
+    const weeklyPackage =
+      current?.weekly ??
+      packages.find((p) => {
+        const combined = `${p.identifier} ${p.product.identifier}`.toLowerCase();
+        return (
+          p.identifier === WEEKLY_PACKAGE_ID ||
+          p.packageType === PACKAGE_TYPE.WEEKLY ||
+          combined.includes('week')
+        );
+      }) ??
+      null;
+
     return {
+      ok: true,
       offeringId: current?.identifier ?? null,
-      packages: current?.availablePackages ?? [],
+      packages,
+      annualPackage,
+      weeklyPackage,
     };
-  } catch {
-    return { offeringId: null, packages: [] };
+  } catch (err: unknown) {
+    const e = err as { message?: string } | null;
+    return {
+      ok: false,
+      offeringId: null,
+      packages: [],
+      annualPackage: null,
+      weeklyPackage: null,
+      error: e?.message || 'offerings_error',
+    };
   }
 }
 
 export async function getCustomerInfoSafe(): Promise<CustomerInfo | null> {
-  if (!initRevenueCat()) return null;
+  const ready = await ensureRevenueCatConfigured();
+  if (!ready) return null;
   try {
     return await Purchases.getCustomerInfo();
   } catch {
@@ -132,22 +246,35 @@ export type PurchaseResult =
   | {
       ok: false;
       cancelled: boolean;
-      error: string;
+      error?: string;
     };
 
 export async function purchasePackageSafe(
   pkg: PurchasesPackage
 ): Promise<PurchaseResult> {
-  if (!initRevenueCat()) {
+  const ready = await ensureRevenueCatConfigured();
+  if (!ready) {
     return { ok: false, cancelled: false, error: 'not_configured' };
   }
   try {
     const { customerInfo } = await Purchases.purchasePackage(pkg);
+    let finalInfo = customerInfo;
+    let isPro = hasActiveProEntitlement(finalInfo);
+
+    // StoreKit/RevenueCat can occasionally lag a moment before reflecting the active entitlement.
+    if (!isPro) {
+      const refreshed = await getCustomerInfoSafe();
+      if (refreshed) {
+        finalInfo = refreshed;
+        isPro = hasActiveProEntitlement(refreshed);
+      }
+    }
+
     return {
       ok: true,
-      isPro: hasActiveProEntitlement(customerInfo),
+      isPro,
       plan: packageToProPlan(pkg),
-      customerInfo,
+      customerInfo: finalInfo,
     };
   } catch (err: unknown) {
     const e = err as {
@@ -155,13 +282,26 @@ export async function purchasePackageSafe(
       code?: string;
       message?: string;
     } | null;
+
+    if (e?.code === PURCHASES_ERROR_CODE.PRODUCT_ALREADY_PURCHASED_ERROR) {
+      const restored = await restorePurchasesSafe();
+      if (restored.ok) {
+        return {
+          ok: true,
+          isPro: restored.isPro,
+          plan: restored.plan,
+          customerInfo: restored.customerInfo,
+        };
+      }
+    }
+
     const cancelled =
       Boolean(e?.userCancelled) ||
       e?.code === PURCHASES_ERROR_CODE.PURCHASE_CANCELLED_ERROR;
     return {
       ok: false,
       cancelled,
-      error: e?.message || 'Purchase failed. Please try again.',
+      error: e?.message,
     };
   }
 }
@@ -175,11 +315,12 @@ export type RestoreResult =
     }
   | {
       ok: false;
-      error: string;
+      error?: string;
     };
 
 export async function restorePurchasesSafe(): Promise<RestoreResult> {
-  if (!initRevenueCat()) {
+  const ready = await ensureRevenueCatConfigured();
+  if (!ready) {
     return { ok: false, error: 'not_configured' };
   }
   try {
@@ -192,8 +333,27 @@ export async function restorePurchasesSafe(): Promise<RestoreResult> {
     };
   } catch (err: unknown) {
     const e = err as { message?: string } | null;
-    return { ok: false, error: e?.message || 'Could not restore purchases.' };
+    return { ok: false, error: e?.message };
   }
+}
+
+export async function openManageSubscriptionsSafe(): Promise<boolean> {
+  const fallbackUrl =
+    Platform.OS === 'android'
+      ? ANDROID_MANAGE_SUBSCRIPTIONS_URL
+      : IOS_MANAGE_SUBSCRIPTIONS_URL;
+
+  try {
+    const ready = await ensureRevenueCatConfigured();
+    if (ready && typeof Purchases.showManageSubscriptions === 'function') {
+      await Purchases.showManageSubscriptions();
+      return true;
+    }
+  } catch {
+    // Fall back to store subscriptions URL.
+  }
+
+  return openExternalUrl(fallbackUrl);
 }
 
 export function subscribeToCustomerInfoUpdates(

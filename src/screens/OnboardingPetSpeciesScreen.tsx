@@ -14,7 +14,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { PetDraft, RootStackParamList } from '../navigation/types';
 import { OnboardingProgressBar } from '../components/OnboardingProgressBar';
-import { useApp } from '../context/AppContext';
+import { useApp, useI18n } from '../context/AppContext';
 import { PetSpecies } from '../types/chewcheck';
 import { COLORS, RADII, SHADOWS } from '../theme/theme';
 
@@ -28,6 +28,7 @@ export const OnboardingPetSpeciesScreen: React.FC<Props> = ({
   route,
 }) => {
   const { pets, defaultWeightUnit } = useApp();
+  const { t } = useI18n();
   const mode = route.params?.mode ?? 'onboarding';
   const editPetId = route.params?.editPetId;
   const existing =
@@ -51,12 +52,9 @@ export const OnboardingPetSpeciesScreen: React.FC<Props> = ({
       species,
       name: name.trim(),
       ageStage: existing?.ageStage ?? 'adult',
-      weight: existing?.weight ?? 25,
+      weight: existing?.weight ?? (defaultWeightUnit === 'kg' ? 11 : 25),
       weightUnit: existing?.weightUnit ?? defaultWeightUnit,
-      breed: speciesChanged
-        ? undefined
-        : existing?.breed ??
-          (species === 'dog' ? 'Corgi' : 'Domestic Shorthair'),
+      breed: speciesChanged ? undefined : existing?.breed,
       allergies: existing?.allergies ?? [],
       tags: existing?.tags ?? [],
     };
@@ -76,7 +74,7 @@ export const OnboardingPetSpeciesScreen: React.FC<Props> = ({
               onPress={() => navigation.goBack()}
               style={styles.closeBtn}
               accessibilityRole="button"
-              accessibilityLabel="Cancel"
+              accessibilityLabel={t('cancel')}
             >
               <Ionicons name="close" size={20} color={COLORS.textSecondary} />
             </Pressable>
@@ -90,20 +88,20 @@ export const OnboardingPetSpeciesScreen: React.FC<Props> = ({
         >
           <Text style={styles.title}>
             {mode === 'edit'
-              ? `Edit ${existing?.name ?? 'pet'}`
+              ? t('onboardingEditPetTitle', {
+                  name: existing?.name ?? t('fallbackPetName'),
+                })
               : mode === 'add'
-              ? 'Add a new pet'
-              : 'Tell us about your pet'}
+              ? t('onboardingAddPetTitle')
+              : t('onboardingSpeciesTitle')}
           </Text>
-          <Text style={styles.subtitle}>
-            We personalize safety rules differently for dogs vs. cats.
-          </Text>
+          <Text style={styles.subtitle}>{t('onboardingSpeciesSubtitle')}</Text>
 
           <View style={styles.speciesRow}>
             {(
               [
-                { key: 'dog', label: 'Dog', emoji: '🐶' },
-                { key: 'cat', label: 'Cat', emoji: '🐱' },
+                { key: 'dog', label: t('dog'), emoji: '🐶' },
+                { key: 'cat', label: t('cat'), emoji: '🐱' },
               ] as const
             ).map((opt) => {
               const active = species === opt.key;
@@ -133,11 +131,11 @@ export const OnboardingPetSpeciesScreen: React.FC<Props> = ({
             })}
           </View>
 
-          <Text style={styles.fieldLabel}>PET NAME</Text>
+          <Text style={styles.fieldLabel}>{t('onboardingPetNameField')}</Text>
           <TextInput
             value={name}
             onChangeText={setName}
-            placeholder="e.g., Max or Luna"
+            placeholder={t('onboardingPetNamePlaceholder')}
             placeholderTextColor={COLORS.textMuted}
             style={styles.input}
             maxLength={32}
@@ -167,7 +165,7 @@ export const OnboardingPetSpeciesScreen: React.FC<Props> = ({
                 !canContinue && styles.continueTextDisabled,
               ]}
             >
-              Continue
+              {t('continueBtn')}
             </Text>
           </Pressable>
         </View>

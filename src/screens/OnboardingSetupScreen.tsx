@@ -10,7 +10,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { RootStackParamList } from '../navigation/types';
-import { useApp } from '../context/AppContext';
+import { useApp, useI18n } from '../context/AppContext';
+import { getLocalizedSpeciesLabel } from '../i18n/translations';
 import {
   OptionalHealthTag,
   getSpeciesEmoji,
@@ -25,6 +26,7 @@ export const OnboardingSetupScreen: React.FC<Props> = ({
 }) => {
   const { draft } = route.params;
   const { completeOnboarding } = useApp();
+  const { t } = useI18n();
   const [completedStep, setCompletedStep] = useState(0);
   const [fadeAnims] = useState(() => [
     new Animated.Value(0),
@@ -33,13 +35,15 @@ export const OnboardingSetupScreen: React.FC<Props> = ({
   ]);
 
   const checklist = [
-    'Loading offline danger library',
-    `Applying ${draft.species} species rules`,
-    'Setting allergy & label alerts',
+    t('onboardingSetupStep1'),
+    t('onboardingSetupStep2', {
+      species: getLocalizedSpeciesLabel(draft.species, t),
+    }),
+    t('onboardingSetupStep3'),
   ];
 
   useEffect(() => {
-    const timers = checklist.map((_, idx) =>
+    const timers = [0, 1, 2].map((idx) =>
       setTimeout(() => {
         setCompletedStep(idx + 1);
         Animated.timing(fadeAnims[idx], {
@@ -50,7 +54,7 @@ export const OnboardingSetupScreen: React.FC<Props> = ({
       }, 280 + idx * 420)
     );
     return () => timers.forEach(clearTimeout);
-  }, []);
+  }, [fadeAnims]);
 
   const handleContinue = () => {
     completeOnboarding({
@@ -82,8 +86,7 @@ export const OnboardingSetupScreen: React.FC<Props> = ({
           </View>
 
           <Text style={styles.title}>
-            Customizing ChewCheck for{'\n'}
-            {draft.name}...
+            {t('onboardingSetupTitle', { name: draft.name })}
           </Text>
 
           <View style={styles.list}>
@@ -91,7 +94,7 @@ export const OnboardingSetupScreen: React.FC<Props> = ({
               const done = completedStep > idx;
               return (
                 <Animated.View
-                  key={item}
+                  key={`${idx}`}
                   style={[
                     styles.checkRow,
                     {
@@ -104,14 +107,7 @@ export const OnboardingSetupScreen: React.FC<Props> = ({
                     size={18}
                     color={done ? COLORS.primary : COLORS.textMuted}
                   />
-                  <Text
-                    style={[
-                      styles.checkText,
-                      done && styles.checkTextDone,
-                    ]}
-                  >
-                    {item}
-                  </Text>
+                  <Text style={styles.checkText}>{item}</Text>
                 </Animated.View>
               );
             })}
@@ -128,10 +124,9 @@ export const OnboardingSetupScreen: React.FC<Props> = ({
             />
             <Text style={styles.disclaimerText}>
               <Text style={styles.disclaimerBold}>
-                For informational purposes only
+                {t('onboardingSetupDisclaimerBold')}
               </Text>{' '}
-              — not veterinary advice. Always contact a licensed veterinarian in
-              an emergency.
+              {t('onboardingSetupDisclaimerBody')}
             </Text>
           </View>
 
@@ -142,7 +137,7 @@ export const OnboardingSetupScreen: React.FC<Props> = ({
               pressed && { opacity: 0.92 },
             ]}
           >
-            <Text style={styles.ctaText}>I Understand, Continue</Text>
+            <Text style={styles.ctaText}>{t('onboardingSetupContinue')}</Text>
           </Pressable>
         </View>
       </View>
@@ -211,9 +206,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: COLORS.textSecondary,
     fontWeight: '500',
-  },
-  checkTextDone: {
-    color: COLORS.textSecondary,
   },
   bottom: {
     gap: 14,

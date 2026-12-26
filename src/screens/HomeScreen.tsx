@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,10 +12,18 @@ import { CompositeScreenProps } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
-import { formatRelativeTime, useApp, useI18n } from '../context/AppContext';
+import { useApp, useI18n } from '../context/AppContext';
+import { useAppAlert } from '../context/AlertContext';
 import { QUICK_CHECK_IDS, getHumanFoodById } from '../data/foods';
+import { getPetIngredientById } from '../data/petIngredients';
+import {
+  getLocalizedHumanFood,
+  getLocalizedPetIngredient,
+} from '../data/localizedData';
+import { getLocalizedCategoryLabel } from '../i18n/translations';
 import { PetSwitcherModal } from '../components/PetSwitcherModal';
 import {
+  CheckHistoryItem,
   FREE_FOOD_CHECK_LIMIT,
   getSpeciesEmoji,
 } from '../types/chewcheck';
@@ -39,33 +46,35 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     setActivePet,
     recordHumanFoodCheck,
   } = useApp();
-  const { t } = useI18n();
+  const { language, t, formatRelTime } = useI18n();
+  const { showAlert } = useAppAlert();
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
 
   const quickFoods = useMemo(
     () =>
-      QUICK_CHECK_IDS.map((id) => getHumanFoodById(id)).filter(
-        (f): f is NonNullable<typeof f> => Boolean(f)
-      ),
-    []
+      QUICK_CHECK_IDS.map((id) => getHumanFoodById(id))
+        .filter((f): f is NonNullable<typeof f> => Boolean(f))
+        .map((f) => getLocalizedHumanFood(f, language, t)),
+    [language, t]
   );
 
   const recentChecks = useMemo(() => history.slice(0, 5), [history]);
 
   const handleQuickCheck = (foodId: string) => {
     if (!isPro && !canPerformFoodCheck) {
-      Alert.alert(
-        t('limitFoodReachedTitle'),
-        t('limitFoodReachedBody'),
-        [
+      showAlert({
+        title: t('limitFoodReachedTitle'),
+        message: t('limitFoodReachedBody'),
+        tone: 'pro',
+        buttons: [
           { text: t('cancel'), style: 'cancel' },
           {
             text: t('upgradeToPro'),
             onPress: () => navigation.navigate('Paywall'),
           },
-        ]
-      );
+        ],
+      });
       return;
     }
     const food = getHumanFoodById(foodId);
@@ -91,6 +100,50 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     if (v === 'avoid') return t('verdictAvoid');
     if (v === 'caution') return t('verdictCaution');
     return t('verdictSafe');
+  };
+
+  const getHistoryDisplay = (item: CheckHistoryItem) => {
+    if (item.kind === 'pet_label') {
+      return {
+        title: item.title,
+        subtitle:
+          item.score !== undefined
+            ? t('historyLabelSubtitle', { score: item.score })
+            : t('labelScanBadge'),
+      };
+    }
+    if (item.kind === 'pet_ingredient') {
+      const base = getPetIngredientById(item.itemId);
+      if (base) {
+        const loc = getLocalizedPetIngredient(base, language);
+        return {
+          title: loc.name,
+          subtitle: `${t('petIngredientLabel')} • ${getLocalizedCategoryLabel(
+            base.category,
+            t
+          )}`,
+        };
+      }
+      return { title: item.title, subtitle: t('petIngredientLabel') };
+    }
+    const baseFood = getHumanFoodById(item.itemId);
+    if (baseFood) {
+      const loc = getLocalizedHumanFood(baseFood, language, t);
+      return {
+        title: loc.name,
+        subtitle:
+          item.source === 'AI ANALYSIS'
+            ? t('aiAnalysisBadge')
+            : t('humanFoodLabel'),
+      };
+    }
+    return {
+      title: item.title,
+      subtitle:
+        item.source === 'AI ANALYSIS'
+          ? t('aiAnalysisBadge')
+          : t('humanFoodLabel'),
+    };
   };
 
   return (
@@ -255,6 +308,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
           <View style={styles.recentList}>
             {recentChecks.map((item) => {
               const meta = VERDICT_META[item.verdict];
+              const disp = getHistoryDisplay(item);
               return (
                 <Pressable
                   key={item.id}
@@ -293,10 +347,10 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                   </View>
                   <View style={styles.recentBody}>
                     <Text style={styles.recentTitle} numberOfLines={1}>
-                      {item.title}
+                      {disp.title}
                     </Text>
                     <Text style={styles.recentMeta} numberOfLines={1}>
-                      {item.subtitle} • {formatRelativeTime(item.checkedAt)}
+                      {disp.subtitle} • {formatRelTime(item.checkedAt)}
                     </Text>
                   </View>
                   <View

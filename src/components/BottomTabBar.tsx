@@ -107,7 +107,7 @@ export const BottomTabBar: React.FC<BottomTabBarCustomProps> = ({
               pressed && { transform: [{ scale: 0.94 }] },
             ]}
             accessibilityRole="button"
-            accessibilityLabel="Scan food or pet food label"
+            accessibilityLabel={t('scanA11yLabel')}
           >
             <View style={styles.fabInner}>
               <Ionicons name="scan-outline" size={26} color={COLORS.white} />

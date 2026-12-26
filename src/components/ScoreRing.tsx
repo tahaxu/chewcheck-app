@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
+import { useI18n } from '../context/AppContext';
 import { COLORS } from '../theme/theme';
 
 interface ScoreRingProps {
@@ -16,8 +17,10 @@ export const ScoreRing: React.FC<ScoreRingProps> = ({
   size = 112,
   strokeWidth = 10,
   color,
-  label = 'SCORE',
+  label,
 }) => {
+  const { t } = useI18n();
+  const displayLabel = label ?? t('scoreLabel');
   const clamped = Math.max(0, Math.min(100, score));
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
@@ -49,7 +52,7 @@ export const ScoreRing: React.FC<ScoreRingProps> = ({
       </Svg>
       <View style={styles.center}>
         <Text style={styles.value}>{clamped}</Text>
-        <Text style={styles.label}>{label}</Text>
+        <Text style={styles.label}>{displayLabel}</Text>
       </View>
     </View>
   );

@@ -7,6 +7,7 @@ import {
   getSpeciesLabel,
 } from '../types/chewcheck';
 import { LanguageCode, getLanguageMeta } from '../i18n/languages';
+import { TranslateFn } from '../i18n/translations';
 
 const GEMINI_MODELS = [
   'gemini-3.1-flash-lite',
@@ -19,11 +20,34 @@ type GeminiPart =
   | { text: string }
   | { inlineData: { mimeType: string; data: string } };
 
-export type GeminiErrorKind = 'auth' | 'network' | 'unavailable';
+export type GeminiErrorKind =
+  | 'not_configured'
+  | 'auth'
+  | 'network'
+  | 'unavailable'
+  | 'unreadable';
 
 export interface GeminiError {
   kind: GeminiErrorKind;
-  message: string;
+}
+
+export function getGeminiErrorMessage(
+  error: GeminiError,
+  t: TranslateFn
+): string {
+  switch (error.kind) {
+    case 'not_configured':
+      return t('aiNotConfiguredError');
+    case 'auth':
+      return t('aiAuthError');
+    case 'network':
+      return t('aiNetworkError');
+    case 'unreadable':
+      return t('aiUnreadableError');
+    case 'unavailable':
+    default:
+      return t('aiUnavailableError');
+  }
 }
 
 function getGeminiApiKey(): string {
@@ -62,16 +86,12 @@ async function callGeminiJson<T>(
   if (!key) {
     return {
       ok: false,
-      error: {
-        kind: 'auth',
-        message:
-          'AI analysis is not configured in this build. Set EXPO_PUBLIC_GEMINI_API_KEY in EAS environment variables.',
-      },
+      error: { kind: 'not_configured' },
     };
   }
 
   let sawNetworkError = false;
-  let lastMsg = 'AI service is temporarily unavailable. Please try again.';
+  let sawUnreadable = false;
 
   for (const model of GEMINI_MODELS) {
     const controller = new AbortController();
@@ -99,10 +119,7 @@ async function callGeminiJson<T>(
       if (res.status === 401 || res.status === 403) {
         return {
           ok: false,
-          error: {
-            kind: 'auth',
-            message: 'AI authorization failed. Please check API key configuration.',
-          },
+          error: { kind: 'auth' },
         };
       }
 
@@ -110,14 +127,10 @@ async function callGeminiJson<T>(
         res.status === 404 ||
         res.status === 429 ||
         res.status === 500 ||
-        res.status === 503
+        res.status === 503 ||
+        !res.ok
       ) {
-        lastMsg = `Model ${model} unavailable (HTTP ${res.status}).`;
-        continue;
-      }
-
-      if (!res.ok) {
-        lastMsg = `AI request failed (HTTP ${res.status}).`;
+        sawUnreadable = false;
         continue;
       }
 
@@ -135,10 +148,10 @@ async function callGeminiJson<T>(
       if (parsed) {
         return { ok: true, data: parsed };
       }
-      lastMsg = 'AI returned an unreadable response. Please try again.';
+      sawUnreadable = true;
     } catch {
       sawNetworkError = true;
-      lastMsg = 'Network error while contacting AI. Please check your connection.';
+      sawUnreadable = false;
     } finally {
       clearTimeout(timer);
     }
@@ -147,8 +160,11 @@ async function callGeminiJson<T>(
   return {
     ok: false,
     error: {
-      kind: sawNetworkError ? 'network' : 'unavailable',
-      message: lastMsg,
+      kind: sawNetworkError
+        ? 'network'
+        : sawUnreadable
+        ? 'unreadable'
+        : 'unavailable',
     },
   };
 }
@@ -183,6 +199,7 @@ interface RawAiFoodPayload {
   servingAndPrepTips?: string;
   warningSigns?: string[];
   saferAlternatives?: string[];
+  otherSpeciesNote?: string;
 }
 
 export type AiFoodOutcome =
@@ -210,19 +227,16 @@ function buildPetSummary(pet: PetProfile): string {
 function toHumanFoodItem(
   payload: RawAiFoodPayload,
   fallbackName: string,
-  pet: PetProfile
+  pet: PetProfile,
+  t?: TranslateFn
 ): HumanFoodItem {
   const verdict = normalizeVerdict(payload.verdict);
   const name = (payload.name || fallbackName).trim();
   const shortName = (payload.shortName || name.split('(')[0]).trim().slice(0, 22);
   const rule = {
     verdict,
-    whyItMatters:
-      (payload.whyItMatters || '').trim() ||
-      'Evaluated by ChewCheck AI based on common veterinary toxicity and nutrition guidelines.',
-    servingAndPrepTips:
-      (payload.servingAndPrepTips || '').trim() ||
-      'Always verify the full ingredient label and consult a licensed veterinarian if unsure.',
+    whyItMatters: (payload.whyItMatters || '').trim(),
+    servingAndPrepTips: (payload.servingAndPrepTips || '').trim(),
     warningSigns: Array.isArray(payload.warningSigns)
       ? payload.warningSigns.map((s) => String(s).trim()).filter(Boolean).slice(0, 5)
       : [],
@@ -231,13 +245,25 @@ function toHumanFoodItem(
       : [],
   };
 
-  // Store identical base rule for the analyzed species; the other species can be re-checked or falls back safely.
+  const otherSpeciesName =
+    pet.species === 'dog'
+      ? t
+        ? t('cat')
+        : 'cat'
+      : t
+      ? t('dog')
+      : 'dog';
+  const otherNote =
+    payload.otherSpeciesNote?.trim() ||
+    (t
+      ? t('aiOtherSpeciesNote', { species: otherSpeciesName })
+      : `Double-check specific ${otherSpeciesName} sensitivities with your veterinarian.`);
+
   const otherRule = {
     ...rule,
-    whyItMatters:
-      pet.species === 'dog'
-        ? `${rule.whyItMatters} (Double-check specific cat sensitivities with your veterinarian.)`
-        : `${rule.whyItMatters} (Double-check specific dog sensitivities with your veterinarian.)`,
+    whyItMatters: rule.whyItMatters
+      ? `${rule.whyItMatters} (${otherNote})`
+      : otherNote,
   };
 
   return {
@@ -254,15 +280,17 @@ function toHumanFoodItem(
 
 /**
  * Analyzes a camera/gallery photo of a human food, drink, or packaged snack/chocolate product
- * (e.g., Ülker Çikolata, Oreo, Nutella, avocado, grapes) for the user's active pet.
+ * for the user's active pet.
  */
 export async function analyzeFoodImageWithAI(params: {
   base64: string;
   mimeType?: string;
   pet: PetProfile;
   language: LanguageCode;
+  t?: TranslateFn;
 }): Promise<AiFoodOutcome> {
   const langMeta = getLanguageMeta(params.language);
+  const otherSpecies = params.pet.species === 'dog' ? 'cat' : 'dog';
   const prompt = `You are a veterinary toxicology reference assistant for ChewCheck.
 Examine the attached image carefully.
 Pet profile: ${buildPetSummary(params.pet)}.
@@ -273,7 +301,7 @@ Instructions:
 2. If the image is NOT a food/drink/packaged food product (for example: a car, chair, laptop, keyboard, wall, person/selfie, animal alone, shoe, scenery, document, or unreadable/blurry mess), return:
    {"isFoodOrProduct": false, "invalidReason": "<friendly 1-sentence warning in ${langMeta.englishName} explaining this does not look like a food or drink product>"}
 3. If it IS a food, drink, or packaged food product:
-   - Identify the exact brand/product or food name (e.g., "Ülker Çikolata (Milk Chocolate)" or "Fresh Avocado").
+   - Identify the exact brand/product or food name.
    - Consider its actual ingredients (cocoa/theobromine, caffeine, xylitol, sugar, dairy/lactose, onion/garlic seasoning, nuts, salt, fat, etc.) AND the pet's species, age stage, weight, breed, allergies, and health tags.
    - Return strict JSON with ALL text written in ${langMeta.englishName}:
 {
@@ -286,7 +314,8 @@ Instructions:
   "whyItMatters": "<concise 2-3 sentence explanation tailored to this ${getSpeciesLabel(params.pet.species)} (${params.pet.weight} ${params.pet.weightUnit})>",
   "servingAndPrepTips": "<concise 1-2 sentence safety & prep guidance>",
   "warningSigns": ["<symptom 1>", "<symptom 2>", "<symptom 3>"],
-  "saferAlternatives": ["<pet-safe alternative 1>", "<pet-safe alternative 2>"]
+  "saferAlternatives": ["<pet-safe alternative 1>", "<pet-safe alternative 2>"],
+  "otherSpeciesNote": "<brief 1-sentence reminder in ${langMeta.englishName} to verify ${otherSpecies}-specific sensitivities with a vet>"
 }`;
 
   const res = await callGeminiJson<RawAiFoodPayload>([
@@ -306,14 +335,21 @@ Instructions:
       valid: false,
       reason:
         res.data.invalidReason?.trim() ||
-        'This photo does not appear to show a food, drink, or packaged snack. Please take a clear photo of the food item.',
+        (params.t
+          ? params.t('invalidPhotoGeneric')
+          : 'This photo does not appear to show a food, drink, or packaged snack.'),
     };
   }
 
   return {
     ok: true,
     valid: true,
-    food: toHumanFoodItem(res.data, 'Scanned Food Item', params.pet),
+    food: toHumanFoodItem(
+      res.data,
+      params.t ? params.t('humanFoodLabel') : 'Scanned Food Item',
+      params.pet,
+      params.t
+    ),
   };
 }
 
@@ -337,18 +373,19 @@ export async function analyzeLabelImageWithAI(params: {
   mimeType?: string;
   pet: PetProfile;
   language: LanguageCode;
+  t?: TranslateFn;
 }): Promise<AiLabelOutcome> {
   const langMeta = getLanguageMeta(params.language);
   const prompt = `You are a pet food ingredient OCR & label reader for ChewCheck.
 Examine the attached image carefully.
-Target response language for error messages: ${langMeta.englishName} (${langMeta.code}).
+Target response language for error messages and default product name: ${langMeta.englishName} (${langMeta.code}).
 
 Instructions:
 1. Check if the image contains a readable ingredient list / composition panel from a pet food bag, can, pouch, treat, or food label.
 2. If the image does NOT show a readable ingredients list (e.g. only front branding with no ingredients, a random room/object/selfie, a pet, or unreadable blurry text), return:
    {"isPetFoodLabel": false, "invalidReason": "<friendly 1-sentence message in ${langMeta.englishName} asking for a clear close-up photo of the Ingredients list>"}
 3. If it DOES show a readable ingredient list, extract:
-   - "productName": visible brand/product name if shown, otherwise "Scanned Pet Food Label" (in ${langMeta.englishName})
+   - "productName": visible brand/product name if shown, otherwise a short label name in ${langMeta.englishName}
    - "ingredientsText": exact comma-separated English ingredient names (translate clearly into common English ingredient terms if the label is in another language so our scoring engine matches allergens like Chicken, Beef, Grain/Wheat, Dairy, Fish, Soy, Corn accurately).
 Return strict JSON:
 {
@@ -378,29 +415,36 @@ Return strict JSON:
       valid: false,
       reason:
         res.data.invalidReason?.trim() ||
-        'Could not read an ingredient list in this photo. Please take a clear photo of the Ingredients / Composition panel.',
+        (params.t
+          ? params.t('invalidLabelGeneric')
+          : 'Could not read an ingredient list in this photo.'),
     };
   }
 
   return {
     ok: true,
     valid: true,
-    productName: (res.data.productName || 'Scanned Pet Food Label').trim(),
+    productName: (
+      res.data.productName ||
+      (params.t ? params.t('labelDefaultProductName') : 'Scanned Pet Food Label')
+    ).trim(),
     ingredientsText: res.data.ingredientsText.trim(),
   };
 }
 
 /**
  * Analyzes a text search query (human food, brand snack, dish, or pet food ingredient)
- * when not found in the local offline database. Rejects nonsense/non-food queries!
+ * when not found in the local offline database.
  */
 export async function analyzeFoodTextWithAI(params: {
   query: string;
   pet: PetProfile;
   language: LanguageCode;
+  t?: TranslateFn;
 }): Promise<AiFoodOutcome> {
   const cleanQuery = params.query.trim();
   const langMeta = getLanguageMeta(params.language);
+  const otherSpecies = params.pet.species === 'dog' ? 'cat' : 'dog';
 
   const prompt = `You are a veterinary toxicology and pet nutrition assistant for ChewCheck.
 User searched: "${cleanQuery}"
@@ -422,7 +466,8 @@ Instructions:
   "whyItMatters": "<concise 2-3 sentence explanation tailored to this ${getSpeciesLabel(params.pet.species)} (${params.pet.weight} ${params.pet.weightUnit}) and its allergies>",
   "servingAndPrepTips": "<concise 1-2 sentence safety & prep guidance>",
   "warningSigns": ["<symptom 1>", "<symptom 2>", "<symptom 3>"],
-  "saferAlternatives": ["<pet-safe alternative 1>", "<pet-safe alternative 2>"]
+  "saferAlternatives": ["<pet-safe alternative 1>", "<pet-safe alternative 2>"],
+  "otherSpeciesNote": "<brief 1-sentence reminder in ${langMeta.englishName} to verify ${otherSpecies}-specific sensitivities with a vet>"
 }`;
 
   const res = await callGeminiJson<RawAiFoodPayload>([{ text: prompt }]);
@@ -433,13 +478,15 @@ Instructions:
       valid: false,
       reason:
         res.data.invalidReason?.trim() ||
-        'Please enter a valid food, drink, snack, or pet food ingredient.',
+        (params.t
+          ? params.t('invalidSearchTitle')
+          : 'Please enter a valid food, drink, snack, or pet food ingredient.'),
     };
   }
 
   return {
     ok: true,
     valid: true,
-    food: toHumanFoodItem(res.data, cleanQuery, params.pet),
+    food: toHumanFoodItem(res.data, cleanQuery, params.pet, params.t),
   };
 }

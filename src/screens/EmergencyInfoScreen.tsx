@@ -11,27 +11,20 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { RootStackParamList } from '../navigation/types';
 import { useApp, useI18n } from '../context/AppContext';
+import { useAppAlert } from '../context/AlertContext';
 import {
   EMERGENCY_HOTLINES,
+  EMERGENCY_MAPS_URL,
   openExternalUrl,
 } from '../constants/legal';
 import {
-  formatWeight,
-  getAgeStageLabel,
-  getSpeciesEmoji,
-  getSpeciesLabel,
-} from '../types/chewcheck';
+  getLocalizedAgeStageLabel,
+  getLocalizedSpeciesLabel,
+} from '../i18n/translations';
+import { formatWeight, getSpeciesEmoji } from '../types/chewcheck';
 import { COLORS, RADII, SHADOWS } from '../theme/theme';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'EmergencyInfo'>;
-
-const URGENT_SYMPTOMS = [
-  'Repeated vomiting or diarrhea',
-  'Seizures, muscle tremors, or wobbliness',
-  'Trouble breathing or choking',
-  'Extreme lethargy or sudden collapse',
-  'Pale gums or swollen abdomen',
-];
 
 export const EmergencyInfoScreen: React.FC<Props> = ({
   navigation,
@@ -39,7 +32,38 @@ export const EmergencyInfoScreen: React.FC<Props> = ({
 }) => {
   const { activePet } = useApp();
   const { t } = useI18n();
+  const { showAlert } = useAppAlert();
   const foodName = route.params?.foodName;
+
+  const urgentSymptoms = [
+    t('emergencySymptom1'),
+    t('emergencySymptom2'),
+    t('emergencySymptom3'),
+    t('emergencySymptom4'),
+    t('emergencySymptom5'),
+  ];
+
+  const handleCall = async (tel: string, phoneDisplay: string) => {
+    const opened = await openExternalUrl(tel);
+    if (!opened) {
+      showAlert({
+        title: t('unableToOpenLinkTitle'),
+        message: t('dialFallbackBody', { phone: phoneDisplay }),
+        tone: 'warning',
+      });
+    }
+  };
+
+  const handleOpenMaps = async () => {
+    const opened = await openExternalUrl(EMERGENCY_MAPS_URL);
+    if (!opened) {
+      showAlert({
+        title: t('unableToOpenLinkTitle'),
+        message: t('openMapsFallbackBody'),
+        tone: 'warning',
+      });
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -70,8 +94,8 @@ export const EmergencyInfoScreen: React.FC<Props> = ({
         <View style={styles.card}>
           <Text style={styles.cardLabel}>{t('urgentSymptoms')}</Text>
           <View style={styles.symptomList}>
-            {URGENT_SYMPTOMS.map((symptom) => (
-              <View key={symptom} style={styles.symptomRow}>
+            {urgentSymptoms.map((symptom, idx) => (
+              <View key={`${idx}`} style={styles.symptomRow}>
                 <Text style={styles.bullet}>•</Text>
                 <Text style={styles.symptomText}>{symptom}</Text>
               </View>
@@ -89,12 +113,7 @@ export const EmergencyInfoScreen: React.FC<Props> = ({
         {EMERGENCY_HOTLINES.map((line) => (
           <Pressable
             key={line.id}
-            onPress={() =>
-              openExternalUrl(
-                line.tel,
-                `Please dial ${line.phoneDisplay} from your phone.`
-              )
-            }
+            onPress={() => handleCall(line.tel, line.phoneDisplay)}
             style={({ pressed }) => [
               styles.hotlineCard,
               pressed && { opacity: 0.85 },
@@ -102,7 +121,10 @@ export const EmergencyInfoScreen: React.FC<Props> = ({
           >
             <View style={styles.hotlineInfo}>
               <Text style={styles.hotlineTitle}>{line.title}</Text>
-              <Text style={styles.hotlineSub}>{line.subtitle}</Text>
+              <Text style={styles.hotlineSub}>
+                {t('hotline247Us', { phone: line.phoneDisplay })}
+              </Text>
+              <Text style={styles.hotlineFee}>{t('hotlineFeeNote')}</Text>
             </View>
             <View style={styles.phoneCircle}>
               <Ionicons name="call-outline" size={19} color={COLORS.avoid} />
@@ -114,20 +136,15 @@ export const EmergencyInfoScreen: React.FC<Props> = ({
           <Text style={styles.vetMetaLabel}>{t('activePetSummaryVet')}</Text>
           <Text style={styles.vetMetaValue}>
             {getSpeciesEmoji(activePet.species)} {activePet.name} •{' '}
-            {getSpeciesLabel(activePet.species)} •{' '}
-            {getAgeStageLabel(activePet.ageStage, activePet.species)} •{' '}
-            {formatWeight(activePet.weight, activePet.weightUnit)}
+            {getLocalizedSpeciesLabel(activePet.species, t)} •{' '}
+            {getLocalizedAgeStageLabel(activePet.ageStage, activePet.species, t)}{' '}
+            • {formatWeight(activePet.weight, activePet.weightUnit)}
           </Text>
           {foodName ? (
             <Text style={styles.vetMetaSub}>{foodName}</Text>
           ) : null}
           <Pressable
-            onPress={() =>
-              openExternalUrl(
-                'https://maps.google.com/?q=24+hour+emergency+vet+near+me',
-                'Open your maps app and search for "24 hour emergency vet".'
-              )
-            }
+            onPress={handleOpenMaps}
             style={({ pressed }) => [
               styles.mapBtn,
               pressed && { opacity: 0.9 },
@@ -270,6 +287,11 @@ const styles = StyleSheet.create({
   hotlineSub: {
     fontSize: 13.5,
     color: COLORS.textSecondary,
+  },
+  hotlineFee: {
+    fontSize: 11.5,
+    color: COLORS.textMuted,
+    marginTop: 2,
   },
   phoneCircle: {
     width: 42,

@@ -12,10 +12,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   PetProfile,
   PetSpecies,
-  getAgeStageLabel,
   getSpeciesEmoji,
-  getSpeciesLabel,
 } from '../types/chewcheck';
+import { useI18n } from '../context/AppContext';
+import {
+  getLocalizedAgeStageLabel,
+  getLocalizedSpeciesLabel,
+} from '../i18n/translations';
 import { COLORS, RADII, SHADOWS } from '../theme/theme';
 
 interface PetSwitcherModalProps {
@@ -31,12 +34,15 @@ interface PetSwitcherModalProps {
   onSelectPreviewSpecies?: (species: PetSpecies | null) => void;
 }
 
-function formatWeightCap(weight: number, unit: 'lbs' | 'kg'): string {
+function formatWeightLocalized(
+  weight: number,
+  unit: 'lbs' | 'kg',
+  unitLabel: string
+): string {
   const num = Number.isInteger(weight)
     ? String(weight)
     : weight.toFixed(1).replace(/\.0$/, '');
-  const label = unit === 'lbs' ? 'Lbs' : 'kg';
-  return `${num} ${label}`;
+  return `${num} ${unit === 'lbs' ? unitLabel : 'kg'}`;
 }
 
 export const PetSwitcherModal: React.FC<PetSwitcherModalProps> = ({
@@ -51,6 +57,7 @@ export const PetSwitcherModal: React.FC<PetSwitcherModalProps> = ({
   onSelectPreviewSpecies,
 }) => {
   const insets = useSafeAreaInsets();
+  const { t } = useI18n();
   const activePet = pets.find((p) => p.id === activePetId) ?? pets[0];
   const oppositeSpecies: PetSpecies =
     activePet?.species === 'dog' ? 'cat' : 'dog';
@@ -74,14 +81,14 @@ export const PetSwitcherModal: React.FC<PetSwitcherModalProps> = ({
           <View style={styles.header}>
             <Text style={styles.title}>
               {allowSpeciesPreview
-                ? 'Check for Another Pet'
-                : 'Switch Active Pet'}
+                ? t('checkForAnotherPet')
+                : t('switchActivePet')}
             </Text>
             <Pressable
               onPress={onClose}
               style={styles.closeBtn}
               accessibilityRole="button"
-              accessibilityLabel="Close"
+              accessibilityLabel={t('close')}
             >
               <Ionicons name="close" size={19} color={COLORS.textSecondary} />
             </Pressable>
@@ -115,14 +122,19 @@ export const PetSwitcherModal: React.FC<PetSwitcherModalProps> = ({
                   <View style={styles.petInfo}>
                     <Text style={styles.petName}>{pet.name}</Text>
                     <Text style={styles.petMeta}>
-                      {getSpeciesLabel(pet.species)} •{' '}
-                      {getAgeStageLabel(pet.ageStage, pet.species)} •{' '}
-                      {formatWeightCap(pet.weight, pet.weightUnit)}
+                      {getLocalizedSpeciesLabel(pet.species, t)} •{' '}
+                      {getLocalizedAgeStageLabel(pet.ageStage, pet.species, t)}{' '}
+                      •{' '}
+                      {formatWeightLocalized(
+                        pet.weight,
+                        pet.weightUnit,
+                        t('lbsUnit')
+                      )}
                     </Text>
                   </View>
                   {selected ? (
                     <View style={styles.activePill}>
-                      <Text style={styles.activePillText}>Active</Text>
+                      <Text style={styles.activePillText}>{t('active')}</Text>
                     </View>
                   ) : (
                     <Ionicons
@@ -137,7 +149,9 @@ export const PetSwitcherModal: React.FC<PetSwitcherModalProps> = ({
 
             {allowSpeciesPreview && onSelectPreviewSpecies && (
               <View style={styles.previewSection}>
-                <Text style={styles.sectionLabel}>QUICK SPECIES PREVIEW</Text>
+                <Text style={styles.sectionLabel}>
+                  {t('quickSpeciesPreview')}
+                </Text>
                 <Pressable
                   onPress={() => {
                     onSelectPreviewSpecies(oppositeSpecies);
@@ -156,15 +170,17 @@ export const PetSwitcherModal: React.FC<PetSwitcherModalProps> = ({
                   </View>
                   <View style={styles.petInfo}>
                     <Text style={styles.petName}>
-                      Preview as a {getSpeciesLabel(oppositeSpecies)}
+                      {t('previewAsSpecies', {
+                        species: getLocalizedSpeciesLabel(oppositeSpecies, t),
+                      })}
                     </Text>
                     <Text style={styles.petMeta}>
-                      Compare safety rules without changing your saved pet
+                      {t('previewAsSpeciesDesc')}
                     </Text>
                   </View>
                   {previewSpecies === oppositeSpecies ? (
                     <View style={styles.activePill}>
-                      <Text style={styles.activePillText}>Active</Text>
+                      <Text style={styles.activePillText}>{t('active')}</Text>
                     </View>
                   ) : (
                     <Ionicons
@@ -188,7 +204,7 @@ export const PetSwitcherModal: React.FC<PetSwitcherModalProps> = ({
               pressed && { opacity: 0.9 },
             ]}
           >
-            <Text style={styles.addBtnText}>+ Add Pet</Text>
+            <Text style={styles.addBtnText}>{t('addPet')}</Text>
           </Pressable>
         </Pressable>
       </Pressable>

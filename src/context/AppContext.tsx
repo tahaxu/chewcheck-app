@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useRef } from 'react';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
@@ -21,14 +21,15 @@ import {
 } from '../i18n/languages';
 import {
   Translations,
+  formatRelativeTimeLocalized,
   formatTemplate,
   getTranslations,
 } from '../i18n/translations';
 import {
+  ensureRevenueCatConfigured,
   getCustomerInfoSafe,
   hasActiveProEntitlement,
   inferPlanFromCustomerInfo,
-  initRevenueCat,
   isLiveRevenueCatAvailable,
   restorePurchasesSafe,
   shouldCancelTrialReminder,
@@ -37,10 +38,16 @@ import {
 import { cancelTrialReminderNotifications } from '../services/trialNotifications';
 
 const STORAGE_KEY = '@chewcheck/state_v1';
+const QUOTA_STORAGE_KEY = '@chewcheck/quotas_v1';
+
+interface PersistedQuotas {
+  foodChecksUsed: number;
+  searchQueriesUsed: number;
+}
 
 export const DEFAULT_FALLBACK_PET: PetProfile = {
   id: 'pet_default',
-  name: 'max',
+  name: 'Max',
   species: 'dog',
   ageStage: 'adult',
   weight: 25,
@@ -102,6 +109,48 @@ export function formatRelativeTime(timestamp: number): string {
   const diffDays = Math.floor(diffHr / 24);
   if (diffDays === 1) return 'Yesterday';
   return `${diffDays}d ago`;
+}
+
+function normalizeCount(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? Math.floor(value)
+    : 0;
+}
+
+async function readQuotasSafe(): Promise<PersistedQuotas | null> {
+  try {
+    const raw = await AsyncStorage.getItem(QUOTA_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedQuotas>;
+    return {
+      foodChecksUsed: normalizeCount(parsed.foodChecksUsed),
+      searchQueriesUsed: normalizeCount(parsed.searchQueriesUsed),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function writeQuotasSafe(quotas: PersistedQuotas): Promise<void> {
+  try {
+    await AsyncStorage.setItem(QUOTA_STORAGE_KEY, JSON.stringify(quotas));
+  } catch {
+    // Ignore storage write failures.
+  }
+}
+
+export type RestoreStatus =
+  | 'restored'
+  | 'not_found'
+  | 'error'
+  | 'dev_already_active'
+  | 'dev_not_found';
+
+export interface RestoreProOutcome {
+  restored: boolean;
+  simulated: boolean;
+  status: RestoreStatus;
+  errorDetail?: string;
 }
 
 export type NewPetInput = Omit<PetProfile, 'id' | 'createdAt'>;
@@ -167,11 +216,7 @@ interface AppContextValue {
   setDefaultScanMode: (mode: 'human' | 'label') => void;
   setLanguage: (lang: LanguageCode) => void;
   activatePro: (plan: ProPlan, simulated: boolean) => void;
-  restoreProStatus: () => Promise<{
-    restored: boolean;
-    simulated: boolean;
-    message: string;
-  }>;
+  restoreProStatus: () => Promise<RestoreProOutcome>;
 }
 
 const AppContext = React.createContext<AppContextValue | undefined>(undefined);
@@ -184,45 +229,93 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const saveTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(
     null
   );
+  const stateRef = useRef<PersistedState>(INITIAL_PERSISTED);
+  const quotasRef = useRef<PersistedQuotas>({
+    foodChecksUsed: 0,
+    searchQueriesUsed: 0,
+  });
 
-  // Hydrate persisted state from AsyncStorage once on boot.
+  React.useEffect(() => {
+    stateRef.current = state;
+    quotasRef.current = {
+      foodChecksUsed: state.foodChecksUsed,
+      searchQueriesUsed: state.searchQueriesUsed,
+    };
+  }, [state]);
+
+  // Hydrate persisted state and dedicated quotas store once on boot.
   React.useEffect(() => {
     let mounted = true;
     (async () => {
       try {
-        const raw = await AsyncStorage.getItem(STORAGE_KEY);
-        if (raw && mounted) {
-          const parsed = JSON.parse(raw) as Partial<PersistedState>;
-          setState({
-            hasCompletedOnboarding: Boolean(parsed.hasCompletedOnboarding),
-            pets: Array.isArray(parsed.pets) ? parsed.pets : [],
-            activePetId: parsed.activePetId ?? null,
-            history: Array.isArray(parsed.history) ? parsed.history : [],
-            aiFoods: Array.isArray(parsed.aiFoods) ? parsed.aiFoods : [],
-            favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
-            isPro: Boolean(parsed.isPro),
-            proPlan: parsed.proPlan ?? null,
-            isSimulatedPro: Boolean(parsed.isSimulatedPro),
-            defaultWeightUnit: parsed.defaultWeightUnit === 'kg' ? 'kg' : 'lbs',
-            defaultScanMode:
-              parsed.defaultScanMode === 'label' ? 'label' : 'human',
-            language: isSupportedLanguage(parsed.language)
-              ? parsed.language
-              : detectDeviceLanguage(),
-            foodChecksUsed:
-              typeof parsed.foodChecksUsed === 'number' &&
-              parsed.foodChecksUsed >= 0
-                ? parsed.foodChecksUsed
-                : 0,
-            searchQueriesUsed:
-              typeof parsed.searchQueriesUsed === 'number' &&
-              parsed.searchQueriesUsed >= 0
-                ? parsed.searchQueriesUsed
-                : 0,
+        const [raw, savedQuotas] = await Promise.all([
+          AsyncStorage.getItem(STORAGE_KEY),
+          readQuotasSafe(),
+        ]);
+
+        if (!mounted) return;
+
+        const parsed: Partial<PersistedState> = raw ? JSON.parse(raw) : {};
+        const stateFoodUsed = normalizeCount(parsed.foodChecksUsed);
+        const stateSearchUsed = normalizeCount(parsed.searchQueriesUsed);
+
+        const mergedFoodUsed = Math.max(
+          stateFoodUsed,
+          savedQuotas?.foodChecksUsed ?? 0
+        );
+        const mergedSearchUsed = Math.max(
+          stateSearchUsed,
+          savedQuotas?.searchQueriesUsed ?? 0
+        );
+
+        // Backfill or synchronize the dedicated quota store if needed.
+        if (
+          !savedQuotas ||
+          savedQuotas.foodChecksUsed !== mergedFoodUsed ||
+          savedQuotas.searchQueriesUsed !== mergedSearchUsed
+        ) {
+          await writeQuotasSafe({
+            foodChecksUsed: mergedFoodUsed,
+            searchQueriesUsed: mergedSearchUsed,
           });
         }
+
+        const nextState: PersistedState = {
+          hasCompletedOnboarding: Boolean(parsed.hasCompletedOnboarding),
+          pets: Array.isArray(parsed.pets) ? parsed.pets : [],
+          activePetId: parsed.activePetId ?? null,
+          history: Array.isArray(parsed.history) ? parsed.history : [],
+          aiFoods: Array.isArray(parsed.aiFoods) ? parsed.aiFoods : [],
+          favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
+          isPro: Boolean(parsed.isPro),
+          proPlan: parsed.proPlan ?? null,
+          isSimulatedPro: Boolean(parsed.isSimulatedPro),
+          defaultWeightUnit: parsed.defaultWeightUnit === 'kg' ? 'kg' : 'lbs',
+          defaultScanMode:
+            parsed.defaultScanMode === 'label' ? 'label' : 'human',
+          language: isSupportedLanguage(parsed.language)
+            ? parsed.language
+            : detectDeviceLanguage(),
+          foodChecksUsed: mergedFoodUsed,
+          searchQueriesUsed: mergedSearchUsed,
+        };
+
+        quotasRef.current = {
+          foodChecksUsed: mergedFoodUsed,
+          searchQueriesUsed: mergedSearchUsed,
+        };
+        setState(nextState);
       } catch {
-        // Keep defaults on parse errors.
+        // Keep defaults on parse errors, still trying to preserve quotas if readable.
+        const savedQuotas = await readQuotasSafe();
+        if (savedQuotas && mounted) {
+          quotasRef.current = savedQuotas;
+          setState((prev) => ({
+            ...prev,
+            foodChecksUsed: savedQuotas.foodChecksUsed,
+            searchQueriesUsed: savedQuotas.searchQueriesUsed,
+          }));
+        }
       } finally {
         if (mounted) setHydrated(true);
       }
@@ -236,12 +329,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   // Keep RevenueCat customer info synced on iOS/Android when configured.
   React.useEffect(() => {
     if (!hydrated || !isLiveRevenueCatAvailable()) return;
-    if (!initRevenueCat()) return;
 
+    let cancelled = false;
     let unsub: () => void = () => undefined;
+
     (async () => {
+      const ready = await ensureRevenueCatConfigured();
+      if (!ready || cancelled) return;
+
       const info = await getCustomerInfoSafe();
-      if (info) {
+      if (info && !cancelled) {
         const active = hasActiveProEntitlement(info);
         if (shouldCancelTrialReminder(info)) {
           cancelTrialReminderNotifications().catch(() => undefined);
@@ -253,21 +350,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
           isSimulatedPro: false,
         }));
       }
-      unsub = subscribeToCustomerInfoUpdates((updated) => {
-        const active = hasActiveProEntitlement(updated);
-        if (shouldCancelTrialReminder(updated)) {
-          cancelTrialReminderNotifications().catch(() => undefined);
-        }
-        setState((prev) => ({
-          ...prev,
-          isPro: active,
-          proPlan: active ? inferPlanFromCustomerInfo(updated) : null,
-          isSimulatedPro: false,
-        }));
-      });
+      if (!cancelled) {
+        unsub = subscribeToCustomerInfoUpdates((updated) => {
+          const active = hasActiveProEntitlement(updated);
+          if (shouldCancelTrialReminder(updated)) {
+            cancelTrialReminderNotifications().catch(() => undefined);
+          }
+          setState((prev) => ({
+            ...prev,
+            isPro: active,
+            proPlan: active ? inferPlanFromCustomerInfo(updated) : null,
+            isSimulatedPro: false,
+          }));
+        });
+      }
     })();
 
     return () => {
+      cancelled = true;
       unsub();
     };
   }, [hydrated]);
@@ -301,19 +401,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     : Math.max(0, FREE_SEARCH_LIMIT - state.searchQueriesUsed);
 
   const consumeFoodCheck = useCallback(() => {
-    setState((prev) =>
-      prev.isPro
-        ? prev
-        : { ...prev, foodChecksUsed: prev.foodChecksUsed + 1 }
-    );
+    setState((prev) => {
+      if (prev.isPro) return prev;
+      const nextFoodUsed = prev.foodChecksUsed + 1;
+      const nextQuotas: PersistedQuotas = {
+        foodChecksUsed: Math.max(nextFoodUsed, quotasRef.current.foodChecksUsed),
+        searchQueriesUsed: Math.max(
+          prev.searchQueriesUsed,
+          quotasRef.current.searchQueriesUsed
+        ),
+      };
+      quotasRef.current = nextQuotas;
+      // Persist immediately to dedicated quota key so reset/force-quit can never erase usage.
+      writeQuotasSafe(nextQuotas).catch(() => undefined);
+      return { ...prev, foodChecksUsed: nextQuotas.foodChecksUsed };
+    });
   }, []);
 
   const consumeSearchQuery = useCallback(() => {
-    setState((prev) =>
-      prev.isPro
-        ? prev
-        : { ...prev, searchQueriesUsed: prev.searchQueriesUsed + 1 }
-    );
+    setState((prev) => {
+      if (prev.isPro) return prev;
+      const nextSearchUsed = prev.searchQueriesUsed + 1;
+      const nextQuotas: PersistedQuotas = {
+        foodChecksUsed: Math.max(
+          prev.foodChecksUsed,
+          quotasRef.current.foodChecksUsed
+        ),
+        searchQueriesUsed: Math.max(
+          nextSearchUsed,
+          quotasRef.current.searchQueriesUsed
+        ),
+      };
+      quotasRef.current = nextQuotas;
+      // Persist immediately to dedicated quota key so reset/force-quit can never erase usage.
+      writeQuotasSafe(nextQuotas).catch(() => undefined);
+      return { ...prev, searchQueriesUsed: nextQuotas.searchQueriesUsed };
+    });
   }, []);
 
   // Starts with an EMPTY Recent Checks history on first launch (no pre-populated item).
@@ -336,12 +459,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const resetOnboarding = useCallback(async () => {
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
+      saveTimeoutRef.current = null;
+    }
+
     await cancelTrialReminderNotifications();
-    await AsyncStorage.removeItem(STORAGE_KEY).catch(() => undefined);
-    setState({
+
+    const storedQuotas = await readQuotasSafe();
+    const prev = stateRef.current;
+    const preservedQuotas: PersistedQuotas = {
+      foodChecksUsed: Math.max(
+        prev.foodChecksUsed,
+        quotasRef.current.foodChecksUsed,
+        storedQuotas?.foodChecksUsed ?? 0
+      ),
+      searchQueriesUsed: Math.max(
+        prev.searchQueriesUsed,
+        quotasRef.current.searchQueriesUsed,
+        storedQuotas?.searchQueriesUsed ?? 0
+      ),
+    };
+
+    const preserveRealPro = !prev.isSimulatedPro && prev.isPro;
+    const nextState: PersistedState = {
       ...INITIAL_PERSISTED,
-      language: detectDeviceLanguage(),
-    });
+      language: prev.language,
+      isPro: preserveRealPro,
+      proPlan: preserveRealPro ? prev.proPlan : null,
+      isSimulatedPro: false,
+      foodChecksUsed: preservedQuotas.foodChecksUsed,
+      searchQueriesUsed: preservedQuotas.searchQueriesUsed,
+    };
+
+    quotasRef.current = preservedQuotas;
+    stateRef.current = nextState;
+
+    // Persist BOTH immediately and NEVER delete QUOTA_STORAGE_KEY.
+    await Promise.all([
+      AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(nextState)).catch(
+        () => undefined
+      ),
+      writeQuotasSafe(preservedQuotas),
+    ]);
+
+    setState(nextState);
   }, []);
 
   const addPet = useCallback(
@@ -563,14 +725,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     }));
   }, []);
 
-  const restoreProStatus = useCallback(async () => {
+  const restoreProStatus = useCallback(async (): Promise<RestoreProOutcome> => {
     if (isLiveRevenueCatAvailable()) {
       const result = await restorePurchasesSafe();
       if (!result.ok) {
         return {
           restored: false,
           simulated: false,
-          message: result.error || 'Could not reach the App Store right now.',
+          status: 'error',
+          errorDetail: result.error,
         };
       }
       if (result.isPro) {
@@ -583,31 +746,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         return {
           restored: true,
           simulated: false,
-          message: 'Your ChewCheck Pro subscription has been restored.',
+          status: 'restored',
         };
       }
       return {
         restored: false,
         simulated: false,
-        message: 'No active ChewCheck Pro subscription was found for this account.',
+        status: 'not_found',
       };
     }
 
-    if (Platform.OS === 'web' || !isLiveRevenueCatAvailable()) {
-      if (state.isPro) {
-        return {
-          restored: true,
-          simulated: true,
-          message: 'ChewCheck Pro is already active in test mode.',
-        };
-      }
+    // Never return simulated/test-mode messages in production native builds.
+    if (!__DEV__ && Platform.OS !== 'web') {
+      return {
+        restored: false,
+        simulated: false,
+        status: 'error',
+      };
+    }
+
+    if (state.isPro) {
+      return {
+        restored: true,
+        simulated: true,
+        status: 'dev_already_active',
+      };
     }
 
     return {
       restored: false,
       simulated: true,
-      message:
-        'No prior subscription found. Tap Start 3-Day Free Trial to test Pro.',
+      status: 'dev_not_found',
     };
   }, [state.isPro]);
 
@@ -704,5 +873,9 @@ export function useI18n() {
     },
     [strings]
   );
-  return { language, setLanguage, langMeta, strings, t };
+  const formatRelTime = useCallback(
+    (timestamp: number) => formatRelativeTimeLocalized(timestamp, t),
+    [t]
+  );
+  return { language, setLanguage, langMeta, strings, t, formatRelTime };
 }

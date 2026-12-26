@@ -5,6 +5,7 @@ import {
   PetProfile,
   Verdict,
 } from '../types/chewcheck';
+import { PET_INGREDIENTS_TR } from './petIngredients.tr';
 
 export const PET_INGREDIENTS: PetIngredientItem[] = [
   // Named quality proteins
@@ -583,14 +584,31 @@ export function getPetIngredientById(id: string): PetIngredientItem | undefined 
 }
 
 const ALLERGEN_SYNONYMS: Record<string, string[]> = {
-  chicken: ['chicken', 'poultry'],
-  beef: ['beef', 'bovine'],
-  'grain / wheat': ['wheat', 'grain', 'barley', 'oat', 'corn', 'rice', 'rye'],
-  dairy: ['dairy', 'milk', 'whey', 'cheese', 'lactose', 'yogurt', 'casein'],
-  fish: ['fish', 'salmon', 'tuna', 'herring', 'sardine', 'menhaden', 'anchovy', 'whitefish'],
-  soy: ['soy', 'soybean'],
-  corn: ['corn', 'maize'],
+  chicken: ['chicken', 'poultry', 'tavuk'],
+  beef: ['beef', 'bovine', 'sığır', 'dana'],
+  'grain / wheat': ['wheat', 'grain', 'barley', 'oat', 'oatmeal', 'oats', 'corn', 'rice', 'rye', 'buğday', 'tahıl', 'yulaf', 'mısır', 'pirinç'],
+  dairy: ['dairy', 'milk', 'whey', 'cheese', 'lactose', 'yogurt', 'casein', 'süt', 'peynir', 'yoğurt'],
+  fish: ['fish', 'salmon', 'tuna', 'herring', 'sardine', 'menhaden', 'anchovy', 'whitefish', 'balık', 'somon', 'ton'],
+  soy: ['soy', 'soybean', 'soya'],
+  corn: ['corn', 'maize', 'mısır'],
 };
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Matches a term on word boundaries so short tokens never falsely trigger
+ * inside unrelated words (e.g. "oat" won't match "goat", "salt" won't match "unsalted",
+ * "rice" won't match "licorice").
+ */
+export function matchesKeywordBoundary(haystack: string, needle: string): boolean {
+  const cleanNeedle = needle.trim().toLowerCase();
+  if (!cleanNeedle) return false;
+  const escaped = escapeRegExp(cleanNeedle);
+  const re = new RegExp(`(?:^|[^\\p{L}\\p{N}])${escaped}(?:$|[^\\p{L}\\p{N}])`, 'iu');
+  return re.test(haystack);
+}
 
 function matchesAllergy(
   rawIngredient: string,
@@ -602,21 +620,27 @@ function matchesAllergy(
 
   if (allergenTags.some((t) => t.toLowerCase() === normAllergy)) return true;
 
-  const rawLower = rawIngredient.toLowerCase();
   const synonyms = ALLERGEN_SYNONYMS[normAllergy];
   if (synonyms) {
-    return synonyms.some((syn) => rawLower.includes(syn));
+    return synonyms.some((syn) => matchesKeywordBoundary(rawIngredient, syn));
   }
-  return rawLower.includes(normAllergy);
+  return matchesKeywordBoundary(rawIngredient, normAllergy);
+}
+
+export interface AnalyzeLabelOptions {
+  t?: (key: keyof import('../i18n/locales/types').Translations, vars?: Record<string, string | number>) => string;
+  language?: import('../i18n/languages').LanguageCode;
 }
 
 export function analyzePetFoodLabel(
   labelText: string,
   pet: PetProfile,
-  productName?: string
+  productName?: string,
+  options?: AnalyzeLabelOptions
 ): LabelAnalysisResult {
+  const t = options?.t;
   const cleaned = labelText
-    .replace(/^ingredients\s*:?\s*/i, '')
+    .replace(/^(ingredients|içindekiler|zutaten|ingrédients|ingredientes|ingredienti|ingrediënten)\s*:?\s*/i, '')
     .replace(/\.$/, '')
     .trim();
 
@@ -635,11 +659,17 @@ export function analyzePetFoodLabel(
 
   for (const raw of rawParts) {
     const rawLower = raw.toLowerCase();
-    const matched = PET_INGREDIENTS.find(
-      (ing) =>
+    const matched = PET_INGREDIENTS.find((ing) => {
+      const trItem = PET_INGREDIENTS_TR[ing.id];
+      const allKeywords = trItem
+        ? [...ing.keywords, ...trItem.keywords]
+        : ing.keywords;
+      return (
         ing.name.toLowerCase() === rawLower ||
-        ing.keywords.some((k) => rawLower.includes(k))
-    );
+        trItem?.name.toLowerCase() === rawLower ||
+        allKeywords.some((k) => matchesKeywordBoundary(rawLower, k))
+      );
+    });
 
     const hitAllergy = activeAllergies.find((a) =>
       matchesAllergy(raw, matched?.allergenTags ?? [], a)
@@ -653,7 +683,15 @@ export function analyzePetFoodLabel(
     }
 
     let verdict: Verdict = matched?.verdict ?? 'safe';
-    let note = matched?.whyItMatters ?? 'Standard ingredient — no known toxic flag in our offline database.';
+    const localizedWhy =
+      matched && options?.language === 'tr'
+        ? PET_INGREDIENTS_TR[matched.id]?.whyItMatters ?? matched.whyItMatters
+        : matched?.whyItMatters;
+    let note =
+      localizedWhy ??
+      (t
+        ? t('labelDefaultIngredientNote')
+        : 'Standard ingredient — no known toxic flag in our offline database.');
 
     if (matched) {
       score += matched.scoreImpact > 0 ? Math.min(matched.scoreImpact, 7) : matched.scoreImpact;
@@ -661,7 +699,10 @@ export function analyzePetFoodLabel(
 
     if (hitAllergy) {
       verdict = 'avoid';
-      note = `Matches ${pet.name}'s "${hitAllergy}" allergy profile. ${note}`;
+      const prefix = t
+        ? t('labelAllergyMatchPrefix', { name: pet.name, allergy: hitAllergy })
+        : `Matches ${pet.name}'s "${hitAllergy}" allergy profile.`;
+      note = `${prefix} ${note}`;
     }
 
     matches.push({
@@ -691,20 +732,35 @@ export function analyzePetFoodLabel(
 
   let summary = '';
   if (allergenAlerts.length > 0) {
-    summary = `Heads up: Found ${allergenAlerts.length} allergen match${
-      allergenAlerts.length > 1 ? 'es' : ''
-    } for ${pet.name} (${allergenAlerts.map((a) => a.allergen).join(', ')}).`;
+    const allergensJoined = allergenAlerts.map((a) => a.allergen).join(', ');
+    summary = t
+      ? t('labelSummaryAllergen', {
+          count: allergenAlerts.length,
+          name: pet.name,
+          allergens: allergensJoined,
+        })
+      : `Heads up: Found ${allergenAlerts.length} allergen match${
+          allergenAlerts.length > 1 ? 'es' : ''
+        } for ${pet.name} (${allergensJoined}).`;
   } else if (overallVerdict === 'safe') {
-    summary = `Clean formula with strong named ingredients and zero saved allergy matches for ${pet.name}.`;
+    summary = t
+      ? t('labelSummarySafe', { name: pet.name })
+      : `Clean formula with strong named ingredients and zero saved allergy matches for ${pet.name}.`;
   } else if (overallVerdict === 'caution') {
-    summary = `Mixed quality formula — contains fillers or additives worth watching for ${pet.name}.`;
+    summary = t
+      ? t('labelSummaryCaution', { name: pet.name })
+      : `Mixed quality formula — contains fillers or additives worth watching for ${pet.name}.`;
   } else {
-    summary = `Flagged ingredients detected. Consider a cleaner alternative free from harsh preservatives or dyes.`;
+    summary = t
+      ? t('labelSummaryAvoid')
+      : `Flagged ingredients detected. Consider a cleaner alternative free from harsh preservatives or dyes.`;
   }
 
   return {
     id: `label_${Date.now()}`,
-    productName: productName?.trim() || 'Scanned Pet Food Label',
+    productName:
+      productName?.trim() ||
+      (t ? t('labelDefaultProductName') : 'Scanned Pet Food Label'),
     rawText: cleaned,
     score: finalScore,
     verdict: overallVerdict,

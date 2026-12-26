@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,13 +13,13 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
 import { useApp, useI18n } from '../context/AppContext';
+import { useAppAlert } from '../context/AlertContext';
 import { PetProfileModal } from '../components/PetProfileModal';
 import {
-  PetProfile,
-  getAgeStageLabel,
-  getSpeciesEmoji,
-  getSpeciesLabel,
-} from '../types/chewcheck';
+  getLocalizedAgeStageLabel,
+  getLocalizedSpeciesLabel,
+} from '../i18n/translations';
+import { PetProfile, getSpeciesEmoji } from '../types/chewcheck';
 import { COLORS, RADII, SHADOWS } from '../theme/theme';
 
 type Props = CompositeScreenProps<
@@ -28,11 +27,15 @@ type Props = CompositeScreenProps<
   NativeStackScreenProps<RootStackParamList>
 >;
 
-function formatWeightCap(weight: number, unit: 'lbs' | 'kg'): string {
+function formatWeightLocalized(
+  weight: number,
+  unit: 'lbs' | 'kg',
+  lbsLabel: string
+): string {
   const num = Number.isInteger(weight)
     ? String(weight)
     : weight.toFixed(1).replace(/\.0$/, '');
-  return `${num} ${unit === 'lbs' ? 'Lbs' : 'kg'}`;
+  return `${num} ${unit === 'lbs' ? lbsLabel : 'kg'}`;
 }
 
 export const PetsScreen: React.FC<Props> = ({ navigation }) => {
@@ -47,6 +50,7 @@ export const PetsScreen: React.FC<Props> = ({ navigation }) => {
     deletePet,
   } = useApp();
   const { t } = useI18n();
+  const { showAlert } = useAppAlert();
 
   const displayPets = pets.length > 0 ? pets : [activePet];
 
@@ -74,17 +78,28 @@ export const PetsScreen: React.FC<Props> = ({ navigation }) => {
 
   const handleDelete = (petId: string, petName: string) => {
     if (pets.length <= 1) {
-      Alert.alert(t('cannotDeleteTitle'), t('cannotDeleteBody'));
+      showAlert({
+        title: t('cannotDeleteTitle'),
+        message: t('cannotDeleteBody'),
+        tone: 'warning',
+      });
       return;
     }
-    Alert.alert(`${t('delete')} ${petName}?`, '', [
-      { text: t('cancel'), style: 'cancel' },
-      {
-        text: t('delete'),
-        style: 'destructive',
-        onPress: () => deletePet(petId),
-      },
-    ]);
+    showAlert({
+      title: t('deletePetTitle', { name: petName }),
+      message: t('deletePetBody', { name: petName }),
+      tone: 'danger',
+      buttons: [
+        { text: t('cancel'), style: 'cancel' },
+        {
+          text: t('delete'),
+          style: 'destructive',
+          onPress: () => {
+            deletePet(petId);
+          },
+        },
+      ],
+    });
   };
 
   return (
@@ -128,9 +143,14 @@ export const PetsScreen: React.FC<Props> = ({ navigation }) => {
                   <View style={styles.info}>
                     <Text style={styles.name}>{pet.name}</Text>
                     <Text style={styles.meta}>
-                      {getSpeciesLabel(pet.species)} •{' '}
-                      {getAgeStageLabel(pet.ageStage, pet.species)} •{' '}
-                      {formatWeightCap(pet.weight, pet.weightUnit)}
+                      {getLocalizedSpeciesLabel(pet.species, t)} •{' '}
+                      {getLocalizedAgeStageLabel(pet.ageStage, pet.species, t)}{' '}
+                      •{' '}
+                      {formatWeightLocalized(
+                        pet.weight,
+                        pet.weightUnit,
+                        t('lbsUnit')
+                      )}
                     </Text>
                     <Text style={styles.allergiesMeta}>
                       {allergyCount === 0
@@ -161,6 +181,8 @@ export const PetsScreen: React.FC<Props> = ({ navigation }) => {
                       styles.deleteSquare,
                       pressed && { opacity: 0.8 },
                     ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={t('delete')}
                   >
                     <Ionicons
                       name="trash-outline"
@@ -182,7 +204,11 @@ export const PetsScreen: React.FC<Props> = ({ navigation }) => {
         defaultWeightUnit={defaultWeightUnit}
         onClose={() => setModalVisible(false)}
         onSave={(data) => {
-          if (modalMode === 'edit' && editingPet) {
+          if (
+            modalMode === 'edit' &&
+            editingPet &&
+            pets.some((p) => p.id === editingPet.id)
+          ) {
             updatePet(editingPet.id, data);
           } else {
             addPet(data, true);

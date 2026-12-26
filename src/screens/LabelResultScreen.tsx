@@ -10,7 +10,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { RootStackParamList } from '../navigation/types';
-import { useApp } from '../context/AppContext';
+import { useApp, useI18n } from '../context/AppContext';
+import { getLocalizedPetIngredient } from '../data/localizedData';
+import { getLocalizedAllergyLabel } from '../i18n/translations';
 import { ScoreRing } from '../components/ScoreRing';
 import { COLORS, RADII, SHADOWS, VERDICT_META } from '../theme/theme';
 
@@ -19,8 +21,36 @@ type Props = NativeStackScreenProps<RootStackParamList, 'LabelResult'>;
 export const LabelResultScreen: React.FC<Props> = ({ navigation, route }) => {
   const { result } = route.params;
   const { isFavorite, toggleFavorite } = useApp();
+  const { language, t } = useI18n();
   const meta = VERDICT_META[result.verdict];
   const favorited = isFavorite('pet_label', result.id);
+
+  const displayProductName =
+    result.productName === 'Scanned Pet Food Label'
+      ? t('labelDefaultProductName')
+      : result.productName;
+
+  const localizedSummary =
+    result.allergenAlerts.length > 0
+      ? t('labelSummaryAllergen', {
+          count: result.allergenAlerts.length,
+          name: result.petName,
+          allergens: result.allergenAlerts
+            .map((a) => getLocalizedAllergyLabel(a.allergen, t))
+            .join(', '),
+        })
+      : result.verdict === 'safe'
+      ? t('labelSummarySafe', { name: result.petName })
+      : result.verdict === 'caution'
+      ? t('labelSummaryCaution', { name: result.petName })
+      : t('labelSummaryAvoid');
+
+  const getBadgeLabel = (verdict: 'safe' | 'caution' | 'avoid', allergen?: string) => {
+    if (allergen) return t('allergenBadge');
+    if (verdict === 'avoid') return t('verdictAvoid');
+    if (verdict === 'caution') return t('verdictCaution');
+    return t('verdictSafe');
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
@@ -29,16 +59,16 @@ export const LabelResultScreen: React.FC<Props> = ({ navigation, route }) => {
           onPress={() => navigation.goBack()}
           style={styles.roundBtn}
           accessibilityRole="button"
-          accessibilityLabel="Back"
+          accessibilityLabel={t('back')}
         >
           <Ionicons name="chevron-back" size={22} color={COLORS.text} />
         </Pressable>
-        <Text style={styles.headerLabel}>LABEL SCORE RESULT</Text>
+        <Text style={styles.headerLabel}>{t('labelScoreResult')}</Text>
         <Pressable
           onPress={() => toggleFavorite('pet_label', result.id)}
           style={styles.roundBtn}
           accessibilityRole="button"
-          accessibilityLabel="Toggle favorite"
+          accessibilityLabel={t('toggleFavoriteA11y')}
         >
           <Ionicons
             name={favorited ? 'heart' : 'heart-outline'}
@@ -55,9 +85,11 @@ export const LabelResultScreen: React.FC<Props> = ({ navigation, route }) => {
         <View style={[styles.heroCard, { backgroundColor: meta.color }]}>
           <ScoreRing score={result.score} size={96} strokeWidth={9} color="#FFFFFF" />
           <View style={styles.heroInfo}>
-            <Text style={styles.heroKicker}>FOR {result.petName.toUpperCase()}</Text>
-            <Text style={styles.heroTitle}>{result.productName}</Text>
-            <Text style={styles.heroSummary}>{result.summary}</Text>
+            <Text style={styles.heroKicker}>
+              {t('labelForPetKicker', { name: result.petName.toUpperCase() })}
+            </Text>
+            <Text style={styles.heroTitle}>{displayProductName}</Text>
+            <Text style={styles.heroSummary}>{localizedSummary}</Text>
           </View>
         </View>
 
@@ -66,12 +98,15 @@ export const LabelResultScreen: React.FC<Props> = ({ navigation, route }) => {
             <View style={styles.allergenHeader}>
               <Ionicons name="alert-circle" size={20} color={COLORS.avoid} />
               <Text style={styles.allergenTitle}>
-                Allergen Alert for {result.petName}
+                {t('allergenAlertFor', { name: result.petName })}
               </Text>
             </View>
             {result.allergenAlerts.map((alert) => (
               <Text key={alert.allergen} style={styles.allergenRow}>
-                • <Text style={{ fontWeight: '800' }}>{alert.allergen}:</Text>{' '}
+                •{' '}
+                <Text style={{ fontWeight: '800' }}>
+                  {getLocalizedAllergyLabel(alert.allergen, t)}:
+                </Text>{' '}
                 {alert.ingredients.join(', ')}
               </Text>
             ))}
@@ -79,12 +114,23 @@ export const LabelResultScreen: React.FC<Props> = ({ navigation, route }) => {
         )}
 
         <Text style={styles.sectionLabel}>
-          INGREDIENT BREAKDOWN ({result.ingredients.length})
+          {t('ingredientCountLabel', { count: result.ingredients.length })}
         </Text>
 
         <View style={styles.list}>
           {result.ingredients.map((item, idx) => {
             const m = VERDICT_META[item.verdict];
+            const baseNote = item.matchedIngredient
+              ? getLocalizedPetIngredient(item.matchedIngredient, language)
+                  .whyItMatters
+              : t('labelDefaultIngredientNote');
+            const localizedNote = item.allergenMatch
+              ? `${t('labelAllergyMatchPrefix', {
+                  name: result.petName,
+                  allergy: getLocalizedAllergyLabel(item.allergenMatch, t),
+                })} ${baseNote}`
+              : baseNote;
+
             return (
               <Pressable
                 key={`${item.rawName}-${idx}`}
@@ -104,11 +150,11 @@ export const LabelResultScreen: React.FC<Props> = ({ navigation, route }) => {
                   <Text style={styles.ingName}>{item.rawName}</Text>
                   <View style={[styles.pill, { backgroundColor: m.bg }]}>
                     <Text style={[styles.pillText, { color: m.text }]}>
-                      {item.allergenMatch ? 'ALLERGEN' : m.badge}
+                      {getBadgeLabel(item.verdict, item.allergenMatch)}
                     </Text>
                   </View>
                 </View>
-                <Text style={styles.ingNote}>{item.note}</Text>
+                <Text style={styles.ingNote}>{localizedNote}</Text>
               </Pressable>
             );
           })}
@@ -119,13 +165,13 @@ export const LabelResultScreen: React.FC<Props> = ({ navigation, route }) => {
             onPress={() => navigation.navigate('MainTabs', { screen: 'Home' })}
             style={styles.secondaryBtn}
           >
-            <Text style={styles.secondaryText}>Back to Home</Text>
+            <Text style={styles.secondaryText}>{t('backToHome')}</Text>
           </Pressable>
           <Pressable
             onPress={() => navigation.navigate('Scan', { mode: 'label' })}
             style={styles.primaryBtn}
           >
-            <Text style={styles.primaryText}>Scan Another</Text>
+            <Text style={styles.primaryText}>{t('scanAnother')}</Text>
           </Pressable>
         </View>
       </ScrollView>

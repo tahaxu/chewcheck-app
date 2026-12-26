@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -13,20 +12,25 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { RootStackParamList } from '../navigation/types';
 import { useApp, useI18n } from '../context/AppContext';
+import { useAppAlert } from '../context/AlertContext';
 import {
   buildPersonalizedFoodRule,
   findFoodForAlternative,
   getHumanFoodById,
 } from '../data/foods';
-import { getPetIngredientById } from '../data/petIngredients';
-import { PetSwitcherModal } from '../components/PetSwitcherModal';
+import { PET_INGREDIENTS, getPetIngredientById } from '../data/petIngredients';
+import { PET_INGREDIENTS_TR } from '../data/petIngredients.tr';
 import {
-  PetProfile,
-  PetSpecies,
-  formatWeight,
-  getAgeStageLabel,
-  getSpeciesLabel,
-} from '../types/chewcheck';
+  getLocalizedHumanFood,
+  getLocalizedPetIngredient,
+} from '../data/localizedData';
+import {
+  getLocalizedAgeStageLabel,
+  getLocalizedAllergyLabel,
+  getLocalizedSpeciesLabel,
+} from '../i18n/translations';
+import { PetSwitcherModal } from '../components/PetSwitcherModal';
+import { PetProfile, PetSpecies, formatWeight } from '../types/chewcheck';
 import { COLORS, RADII, SHADOWS, VERDICT_META } from '../theme/theme';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'HumanFoodResult'>;
@@ -53,8 +57,10 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
     isFavorite,
     toggleFavorite,
     recordHumanFoodCheck,
+    recordPetIngredientCheck,
   } = useApp();
-  const { t } = useI18n();
+  const { language, t } = useI18n();
+  const { showAlert } = useAppAlert();
 
   const [previewSpecies, setPreviewSpecies] = useState<PetSpecies | null>(
     overrideSpecies ?? null
@@ -66,22 +72,39 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
     return {
       ...activePet,
       species: previewSpecies,
-      name: `a ${getSpeciesLabel(previewSpecies)}`,
+      name: t('previewPetName', {
+        species: getLocalizedSpeciesLabel(previewSpecies, t),
+      }),
     };
-  }, [activePet, previewSpecies]);
+  }, [activePet, previewSpecies, t]);
 
-  const humanFood =
+  const rawHumanFood =
     itemType === 'human_food'
       ? getHumanFoodById(itemId) ??
         routeAiFood ??
         aiFoods.find((f) => f.id === itemId)
       : undefined;
-  const petIngredient =
+  const rawPetIngredient =
     itemType === 'pet_ingredient' ? getPetIngredientById(itemId) : undefined;
+
+  const humanFood = useMemo(
+    () =>
+      rawHumanFood
+        ? getLocalizedHumanFood(rawHumanFood, language, t)
+        : undefined,
+    [rawHumanFood, language, t]
+  );
+  const petIngredient = useMemo(
+    () =>
+      rawPetIngredient
+        ? getLocalizedPetIngredient(rawPetIngredient, language)
+        : undefined,
+    [rawPetIngredient, language]
+  );
 
   const display = useMemo(() => {
     if (humanFood) {
-      const rule = buildPersonalizedFoodRule(humanFood, effectivePet);
+      const rule = buildPersonalizedFoodRule(humanFood, effectivePet, t);
       return {
         headerLabel: t('humanFoodResult'),
         name: humanFood.name,
@@ -100,12 +123,18 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
             (tg) => tg.toLowerCase() === a.toLowerCase()
           )
       );
+      const localizedAllergy = matchedAllergy
+        ? getLocalizedAllergyLabel(matchedAllergy, t)
+        : '';
       return {
         headerLabel: t('petIngredientResult'),
         name: petIngredient.name,
         verdict: matchedAllergy ? 'avoid' : petIngredient.verdict,
         whyItMatters: matchedAllergy
-          ? `Allergy match: ${effectivePet.name} has "${matchedAllergy}" saved. ${petIngredient.whyItMatters}`
+          ? `${t('labelAllergyMatchPrefix', {
+              name: effectivePet.name,
+              allergy: localizedAllergy,
+            })} ${petIngredient.whyItMatters}`
           : petIngredient.whyItMatters,
         servingAndPrepTips: petIngredient.servingAndPrepTips,
         warningSigns: petIngredient.warningSigns,
@@ -149,15 +178,18 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
       : t('localReferenceBadge');
 
   const petBadgeText = previewSpecies
-    ? `${getSpeciesLabel(previewSpecies)} • ${getAgeStageLabel(
+    ? `${getLocalizedSpeciesLabel(previewSpecies, t)} • ${getLocalizedAgeStageLabel(
         effectivePet.ageStage,
-        effectivePet.species
+        effectivePet.species,
+        t
       )} • ${formatWeight(effectivePet.weight, effectivePet.weightUnit)}`
-    : `${effectivePet.name} • ${getSpeciesLabel(
-        effectivePet.species
-      )} • ${getAgeStageLabel(
+    : `${effectivePet.name} • ${getLocalizedSpeciesLabel(
+        effectivePet.species,
+        t
+      )} • ${getLocalizedAgeStageLabel(
         effectivePet.ageStage,
-        effectivePet.species
+        effectivePet.species,
+        t
       )} • ${formatWeight(effectivePet.weight, effectivePet.weightUnit)}`;
 
   const handleAlternativePress = (altLabel: string) => {
@@ -172,7 +204,49 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
       });
       return;
     }
-    Alert.alert(altLabel, t('generalDisclaimer'));
+
+    const norm = altLabel.trim().toLowerCase();
+    const matchedIng = PET_INGREDIENTS.find((ing) => {
+      const trItem = PET_INGREDIENTS_TR[ing.id];
+      const names = [ing.name, ...(trItem ? [trItem.name] : [])].map((n) =>
+        n.toLowerCase()
+      );
+      const keywords = [
+        ...ing.keywords,
+        ...(trItem ? trItem.keywords : []),
+      ].map((k) => k.toLowerCase());
+      return (
+        names.some((n) => n === norm || n.includes(norm) || norm.includes(n)) ||
+        keywords.some((k) => k === norm)
+      );
+    });
+    if (matchedIng) {
+      recordPetIngredientCheck(matchedIng, activePet);
+      navigation.push('HumanFoodResult', {
+        itemType: 'pet_ingredient',
+        itemId: matchedIng.id,
+        source: 'LOCAL REFERENCE',
+        overrideSpecies: previewSpecies ?? undefined,
+      });
+      return;
+    }
+
+    showAlert({
+      title: altLabel,
+      message: t('alternativeSearchPrompt', { alt: altLabel }),
+      tone: 'info',
+      buttons: [
+        { text: t('cancel'), style: 'cancel' },
+        {
+          text: t('tabSearch'),
+          onPress: () =>
+            navigation.navigate('MainTabs', {
+              screen: 'Search',
+              params: { initialQuery: altLabel },
+            } as never),
+        },
+      ],
+    });
   };
 
   const handleAddPet = () => {
@@ -207,6 +281,7 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
             pressed && { opacity: 0.75 },
           ]}
           accessibilityRole="button"
+          accessibilityLabel={t('toggleFavoriteA11y')}
         >
           <Ionicons
             name={favorited ? 'heart' : 'heart-outline'}

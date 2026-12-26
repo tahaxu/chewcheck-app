@@ -1,6 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -18,8 +17,13 @@ import {
   PetProfile,
   PetSpecies,
   WeightUnit,
-  getAgeStageLabel,
+  convertWeight,
 } from '../types/chewcheck';
+import { useI18n } from '../context/AppContext';
+import {
+  getLocalizedAgeStageLabel,
+  getLocalizedAllergyLabel,
+} from '../i18n/translations';
 import { COLORS, RADII } from '../theme/theme';
 
 interface PetProfileModalProps {
@@ -51,60 +55,96 @@ export const PetProfileModal: React.FC<PetProfileModalProps> = ({
   onSave,
 }) => {
   const insets = useSafeAreaInsets();
+  const { t } = useI18n();
   const [species, setSpecies] = useState<PetSpecies>('dog');
   const [name, setName] = useState('');
   const [weightText, setWeightText] = useState('25');
+  const [unit, setUnit] = useState<WeightUnit>(defaultWeightUnit);
   const [ageStage, setAgeStage] = useState<AgeStage>('adult');
   const [allergiesText, setAllergiesText] = useState('');
   const [agePickerOpen, setAgePickerOpen] = useState(false);
+  const [inlineError, setInlineError] = useState<string | null>(null);
 
-  const unit: WeightUnit =
-    mode === 'edit' && initialPet ? initialPet.weightUnit : defaultWeightUnit;
-
-  useEffect(() => {
+  const syncKey = visible
+    ? `${mode}:${initialPet?.id ?? 'new'}:${defaultWeightUnit}`
+    : 'closed';
+  const [prevSyncKey, setPrevSyncKey] = useState(syncKey);
+  if (syncKey !== prevSyncKey) {
+    setPrevSyncKey(syncKey);
+    setInlineError(null);
     if (!visible) {
       setAgePickerOpen(false);
-      return;
-    }
-    if (mode === 'edit' && initialPet) {
+    } else if (mode === 'edit' && initialPet) {
       setSpecies(initialPet.species);
       setName(initialPet.name);
       setWeightText(String(initialPet.weight));
+      setUnit(initialPet.weightUnit);
       setAgeStage(initialPet.ageStage);
-      const filtered = initialPet.allergies.filter(
-        (a) => a.toLowerCase() !== 'none / not sure'
-      );
+      const filtered = initialPet.allergies
+        .filter((a) => a.toLowerCase() !== 'none / not sure')
+        .map((a) => getLocalizedAllergyLabel(a, t));
       setAllergiesText(filtered.join(', '));
     } else {
       setSpecies('dog');
       setName('');
+      setUnit(defaultWeightUnit);
       setWeightText(defaultWeightUnit === 'kg' ? '11' : '25');
       setAgeStage('adult');
       setAllergiesText('');
     }
-  }, [visible, mode, initialPet, defaultWeightUnit]);
+  }
+
+  const handleToggleUnit = (nextUnit: WeightUnit) => {
+    if (nextUnit === unit) return;
+    const numeric = parseFloat(weightText.replace(',', '.'));
+    if (Number.isFinite(numeric) && numeric > 0) {
+      const converted = convertWeight(numeric, unit, nextUnit);
+      setWeightText(String(converted));
+    }
+    setUnit(nextUnit);
+  };
+
+  const mapBackToCanonicalAllergy = (entry: string): string => {
+    const low = entry.trim().toLowerCase();
+    const canonicalPairs: [string, string][] = [
+      ['Chicken', t('allergyChicken')],
+      ['Beef', t('allergyBeef')],
+      ['Grain / Wheat', t('allergyGrainWheat')],
+      ['Dairy', t('allergyDairy')],
+      ['Fish', t('allergyFish')],
+      ['Soy', t('allergySoy')],
+      ['Corn', t('allergyCorn')],
+    ];
+    for (const [canonical, localized] of canonicalPairs) {
+      if (low === canonical.toLowerCase() || low === localized.toLowerCase()) {
+        return canonical;
+      }
+    }
+    return entry.trim();
+  };
 
   const handleSave = () => {
     const trimmedName = name.trim();
     if (!trimmedName) {
-      Alert.alert('Pet Name Required', 'Please enter a name for your pet.');
+      setInlineError(t('petNameRequiredBody'));
       return;
     }
     const parsedWeight = parseFloat(weightText.replace(',', '.'));
     if (!Number.isFinite(parsedWeight) || parsedWeight <= 0 || parsedWeight > 400) {
-      Alert.alert(
-        'Enter a Valid Weight',
-        `Please enter your pet’s approximate weight in ${unit}.`
+      setInlineError(
+        t('onboardingInvalidWeightBody', {
+          name: trimmedName,
+          unit: unit === 'lbs' ? t('lbsUnit') : t('kgUnit'),
+        })
       );
       return;
     }
 
     const rawAllergies = allergiesText
       .split(',')
-      .map((s) => s.trim())
+      .map((s) => mapBackToCanonicalAllergy(s))
       .filter((s) => s.length > 0 && s.toLowerCase() !== 'none / not sure');
 
-    // Deduplicate case-insensitively
     const deduped: string[] = [];
     for (const a of rawAllergies) {
       if (!deduped.some((existing) => existing.toLowerCase() === a.toLowerCase())) {
@@ -113,6 +153,7 @@ export const PetProfileModal: React.FC<PetProfileModalProps> = ({
     }
 
     const speciesChanged = initialPet && initialPet.species !== species;
+    setInlineError(null);
     onSave({
       species,
       name: trimmedName,
@@ -147,17 +188,24 @@ export const PetProfileModal: React.FC<PetProfileModalProps> = ({
           <View style={styles.handle} />
           <View style={styles.header}>
             <Text style={styles.title}>
-              {mode === 'edit' ? 'Edit Pet Profile' : 'Add Pet Profile'}
+              {mode === 'edit' ? t('editPetProfile') : t('addPetProfile')}
             </Text>
             <Pressable
               onPress={onClose}
               style={styles.closeBtn}
               accessibilityRole="button"
-              accessibilityLabel="Close"
+              accessibilityLabel={t('close')}
             >
               <Ionicons name="close" size={20} color={COLORS.textSecondary} />
             </Pressable>
           </View>
+
+          {inlineError ? (
+            <View style={styles.errorBanner}>
+              <Ionicons name="alert-circle" size={18} color={COLORS.avoid} />
+              <Text style={styles.errorText}>{inlineError}</Text>
+            </View>
+          ) : null}
 
           <ScrollView
             keyboardShouldPersistTaps="handled"
@@ -167,8 +215,8 @@ export const PetProfileModal: React.FC<PetProfileModalProps> = ({
             <View style={styles.speciesRow}>
               {(
                 [
-                  { key: 'dog', label: 'Dog', emoji: '🐶' },
-                  { key: 'cat', label: 'Cat', emoji: '🐱' },
+                  { key: 'dog', label: t('dog'), emoji: '🐶' },
+                  { key: 'cat', label: t('cat'), emoji: '🐱' },
                 ] as const
               ).map((opt) => {
                 const active = species === opt.key;
@@ -198,11 +246,14 @@ export const PetProfileModal: React.FC<PetProfileModalProps> = ({
             </View>
 
             {/* Pet Name */}
-            <Text style={styles.label}>Pet Name</Text>
+            <Text style={styles.label}>{t('petNameLabel')}</Text>
             <TextInput
               value={name}
-              onChangeText={setName}
-              placeholder="e.g., max or Luna"
+              onChangeText={(v) => {
+                setName(v);
+                if (inlineError) setInlineError(null);
+              }}
+              placeholder={t('onboardingPetNamePlaceholder')}
               placeholderTextColor={COLORS.textMuted}
               style={styles.input}
               maxLength={32}
@@ -211,10 +262,39 @@ export const PetProfileModal: React.FC<PetProfileModalProps> = ({
             {/* Weight + Age Stage 2-column row */}
             <View style={styles.twoColRow}>
               <View style={styles.col}>
-                <Text style={styles.label}>Weight ({unit})</Text>
+                <View style={styles.weightLabelRow}>
+                  <Text style={styles.labelInline}>{t('weightLabel')}</Text>
+                  <View style={styles.unitToggle}>
+                    {(['lbs', 'kg'] as WeightUnit[]).map((u) => {
+                      const active = unit === u;
+                      return (
+                        <Pressable
+                          key={u}
+                          onPress={() => handleToggleUnit(u)}
+                          style={[
+                            styles.unitBtn,
+                            active && styles.unitBtnActive,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.unitText,
+                              active && styles.unitTextActive,
+                            ]}
+                          >
+                            {u === 'lbs' ? t('lbsUnit') : t('kgUnit')}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
                 <TextInput
                   value={weightText}
-                  onChangeText={setWeightText}
+                  onChangeText={(v) => {
+                    setWeightText(v);
+                    if (inlineError) setInlineError(null);
+                  }}
                   keyboardType="decimal-pad"
                   placeholder={unit === 'lbs' ? '25' : '11'}
                   placeholderTextColor={COLORS.textMuted}
@@ -222,15 +302,15 @@ export const PetProfileModal: React.FC<PetProfileModalProps> = ({
                 />
               </View>
               <View style={styles.col}>
-                <Text style={styles.label}>Age Stage</Text>
+                <Text style={styles.label}>{t('ageStageLabel')}</Text>
                 <Pressable
                   onPress={() => setAgePickerOpen((prev) => !prev)}
                   style={styles.dropdown}
                   accessibilityRole="button"
-                  accessibilityLabel="Select age stage"
+                  accessibilityLabel={t('ageStageLabel')}
                 >
                   <Text style={styles.dropdownText}>
-                    {getAgeStageLabel(ageStage, species)}
+                    {getLocalizedAgeStageLabel(ageStage, species, t)}
                   </Text>
                   <Ionicons
                     name={agePickerOpen ? 'chevron-up' : 'chevron-down'}
@@ -263,7 +343,7 @@ export const PetProfileModal: React.FC<PetProfileModalProps> = ({
                           selected && styles.ageOptionTextActive,
                         ]}
                       >
-                        {getAgeStageLabel(stage, species)}
+                        {getLocalizedAgeStageLabel(stage, species, t)}
                       </Text>
                       {selected && (
                         <Ionicons
@@ -279,11 +359,11 @@ export const PetProfileModal: React.FC<PetProfileModalProps> = ({
             )}
 
             {/* Allergies comma separated */}
-            <Text style={styles.label}>Allergies (comma separated)</Text>
+            <Text style={styles.label}>{t('allergiesCommaLabel')}</Text>
             <TextInput
               value={allergiesText}
               onChangeText={setAllergiesText}
-              placeholder="e.g., Grain / Wheat, Corn"
+              placeholder={t('allergiesCommaPlaceholder')}
               placeholderTextColor={COLORS.textMuted}
               style={styles.input}
             />
@@ -296,7 +376,7 @@ export const PetProfileModal: React.FC<PetProfileModalProps> = ({
               pressed && { opacity: 0.92 },
             ]}
           >
-            <Text style={styles.saveBtnText}>Save Pet Profile</Text>
+            <Text style={styles.saveBtnText}>{t('savePetProfile')}</Text>
           </Pressable>
         </View>
       </KeyboardAvoidingView>
@@ -333,7 +413,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 18,
+    marginBottom: 14,
   },
   title: {
     fontSize: 19,
@@ -347,6 +427,24 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: COLORS.avoidSoft,
+    borderWidth: 1,
+    borderColor: COLORS.avoidBorder,
+    borderRadius: RADII.input,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  errorText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: COLORS.avoidText,
   },
   speciesRow: {
     flexDirection: 'row',
@@ -385,6 +483,41 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.textSecondary,
     marginBottom: 7,
+  },
+  weightLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  labelInline: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  unitToggle: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.surfaceMuted,
+    borderRadius: 8,
+    padding: 2,
+    gap: 2,
+  },
+  unitBtn: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  unitBtnActive: {
+    backgroundColor: COLORS.white,
+  },
+  unitText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  unitTextActive: {
+    color: COLORS.text,
+    fontWeight: '700',
   },
   input: {
     backgroundColor: COLORS.white,

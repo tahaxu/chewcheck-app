@@ -1,32 +1,56 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
+  Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { Ionicons } from '@expo/vector-icons';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { RootStackParamList } from '../navigation/types';
 import { ShieldPawIcon } from '../components/ShieldPawIcon';
 import { useApp, useI18n } from '../context/AppContext';
+import { useAppAlert } from '../context/AlertContext';
+import { SUPPORTED_LANGUAGES } from '../i18n/languages';
 import { COLORS, RADII, SHADOWS } from '../theme/theme';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Welcome'>;
 
 export const WelcomeScreen: React.FC<Props> = ({ navigation }) => {
   const { restoreProStatus } = useApp();
-  const { t } = useI18n();
+  const { language, setLanguage, langMeta, t } = useI18n();
+  const { showAlert } = useAppAlert();
   const [restoring, setRestoring] = useState(false);
+  const [langModalVisible, setLangModalVisible] = useState(false);
 
   const handleRestore = async () => {
     setRestoring(true);
     try {
       const result = await restoreProStatus();
-      Alert.alert(t('restorePurchases'), result.message);
+      const message =
+        result.status === 'restored'
+          ? t('restoreSuccessBody')
+          : result.status === 'not_found'
+          ? t('restoreNotFoundBody')
+          : result.status === 'dev_already_active'
+          ? t('restoreDevActiveBody')
+          : result.status === 'dev_not_found'
+          ? t('restoreDevNotFoundBody')
+          : result.errorDetail || t('restoreErrorBody');
+      showAlert({
+        title: t('restorePurchases'),
+        message,
+        tone: result.restored
+          ? 'success'
+          : result.status === 'error'
+          ? 'danger'
+          : 'info',
+      });
     } finally {
       setRestoring(false);
     }
@@ -44,6 +68,26 @@ export const WelcomeScreen: React.FC<Props> = ({ navigation }) => {
           </Defs>
           <Rect x="0" y="0" width="400" height="260" fill="url(#topGlow)" />
         </Svg>
+      </View>
+
+      <View style={styles.topRow}>
+        <Pressable
+          onPress={() => setLangModalVisible(true)}
+          style={({ pressed }) => [
+            styles.langPill,
+            pressed && { opacity: 0.8 },
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel={t('selectLanguage')}
+        >
+          <Text style={styles.langPillFlag}>{langMeta.flag}</Text>
+          <Text style={styles.langPillText}>{langMeta.code.toUpperCase()}</Text>
+          <Ionicons
+            name="chevron-down"
+            size={13}
+            color={COLORS.textSecondary}
+          />
+        </Pressable>
       </View>
 
       <View style={styles.content}>
@@ -105,6 +149,73 @@ export const WelcomeScreen: React.FC<Props> = ({ navigation }) => {
           </View>
         </View>
       </View>
+
+      <Modal
+        visible={langModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setLangModalVisible(false)}
+      >
+        <Pressable
+          style={styles.sheetBackdrop}
+          onPress={() => setLangModalVisible(false)}
+        >
+          <Pressable style={styles.langSheet} onPress={() => undefined}>
+            <View style={styles.handle} />
+            <View style={styles.langHeader}>
+              <Text style={styles.pickerTitle}>{t('selectLanguage')}</Text>
+              <Pressable
+                onPress={() => setLangModalVisible(false)}
+                style={styles.closeBtn}
+                accessibilityRole="button"
+                accessibilityLabel={t('close')}
+              >
+                <Ionicons name="close" size={19} color={COLORS.textSecondary} />
+              </Pressable>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {SUPPORTED_LANGUAGES.map((lang) => {
+                const selected = lang.code === language;
+                return (
+                  <Pressable
+                    key={lang.code}
+                    onPress={() => {
+                      setLanguage(lang.code);
+                      setLangModalVisible(false);
+                    }}
+                    style={[
+                      styles.langRow,
+                      selected && styles.pickerRowActive,
+                    ]}
+                  >
+                    <Text style={styles.langFlag}>{lang.flag}</Text>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[
+                          styles.pickerOptTitle,
+                          selected && { color: COLORS.primaryDark },
+                        ]}
+                      >
+                        {lang.nativeName}
+                      </Text>
+                      <Text style={styles.pickerOptDesc}>
+                        {lang.englishName}
+                      </Text>
+                    </View>
+                    {selected && (
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={22}
+                        color={COLORS.primary}
+                      />
+                    )}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -120,16 +231,42 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
   },
+  topRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    paddingHorizontal: 20,
+    paddingTop: 8,
+  },
+  langPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    ...SHADOWS.soft,
+  },
+  langPillFlag: {
+    fontSize: 15,
+  },
+  langPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
   content: {
     flex: 1,
     paddingHorizontal: 24,
     justifyContent: 'space-between',
-    paddingTop: 28,
+    paddingTop: 12,
     paddingBottom: 18,
   },
   heroSection: {
     alignItems: 'center',
-    marginTop: 12,
+    marginTop: 8,
   },
   logoTile: {
     width: 72,
@@ -236,4 +373,60 @@ const styles = StyleSheet.create({
     textDecorationLine: 'underline',
     fontWeight: '500',
   },
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: COLORS.overlay,
+    justifyContent: 'flex-end',
+  },
+  langSheet: {
+    backgroundColor: COLORS.white,
+    borderTopLeftRadius: RADII.sheet,
+    borderTopRightRadius: RADII.sheet,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 28,
+    maxHeight: '78%',
+  },
+  handle: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.borderStrong,
+    marginBottom: 12,
+  },
+  langHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  pickerTitle: { fontSize: 18, fontWeight: '800', color: COLORS.text },
+  closeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: COLORS.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  langRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    borderRadius: RADII.input,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    marginBottom: 8,
+  },
+  pickerRowActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primarySoft,
+  },
+  langFlag: { fontSize: 22 },
+  pickerOptTitle: { fontSize: 15, fontWeight: '700', color: COLORS.text },
+  pickerOptDesc: { fontSize: 12.5, color: COLORS.textSecondary, marginTop: 2 },
 });

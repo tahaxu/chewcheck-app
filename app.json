@@ -17,17 +17,68 @@
       "privacyManifests": {
         "NSPrivacyTracking": false,
         "NSPrivacyTrackingDomains": [],
-        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyCollectedDataTypes": [
+          {
+            "NSPrivacyCollectedDataType": "NSPrivacyCollectedDataTypePurchaseHistory",
+            "NSPrivacyCollectedDataTypeLinked": false,
+            "NSPrivacyCollectedDataTypeTracking": false,
+            "NSPrivacyCollectedDataTypePurposes": [
+              "NSPrivacyCollectedDataTypePurposeAppFunctionality"
+            ]
+          }
+        ],
         "NSPrivacyAccessedAPITypes": [
           {
             "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
             "NSPrivacyAccessedAPITypeReasons": [
               "CA92.1"
             ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "C617.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "35F9.1"
+            ]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryDiskSpace",
+            "NSPrivacyAccessedAPITypeReasons": [
+              "E174.1"
+            ]
           }
         ]
       },
       "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "LSApplicationQueriesSchemes": [
+          "tel",
+          "mailto",
+          "https",
+          "http",
+          "maps"
+        ],
+        "CFBundleLocalizations": [
+          "en",
+          "tr",
+          "de",
+          "fr",
+          "es",
+          "it",
+          "nl",
+          "sv",
+          "da",
+          "nb",
+          "fi",
+          "ja",
+          "ko"
+        ],
+        "CFBundleAllowMixedLocalizations": true,
         "NSCameraUsageDescription": "ChewCheck uses your camera to scan human foods and pet food ingredient labels for instant safety checks and allergen alerts.",
         "NSPhotoLibraryUsageDescription": "ChewCheck accesses your photo library so you can choose food or pet food label images for safety and allergen analysis."
       }
@@ -62,7 +113,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "ChewCheck uses your camera to scan human foods and pet food ingredient labels.",
+          "cameraPermission": "ChewCheck uses your camera to scan human foods and pet food ingredient labels for instant safety checks and allergen alerts.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
@@ -70,8 +121,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "ChewCheck accesses your photo library to analyze food and pet food label photos.",
-          "cameraPermission": "ChewCheck uses your camera to scan human foods and pet food label photos.",
+          "photosPermission": "ChewCheck accesses your photo library so you can choose food or pet food label images for safety and allergen analysis.",
+          "cameraPermission": "ChewCheck uses your camera to scan human foods and pet food ingredient labels for instant safety checks and allergen alerts.",
           "microphonePermission": false
         }
       ],

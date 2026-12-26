@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 
 /**
  * Supported UI languages: Tier-1 market languages + Turkish.
@@ -52,6 +52,28 @@ export function detectDeviceLanguage(): LanguageCode {
     const nav = navigator as Navigator & { languages?: readonly string[] };
     if (Array.isArray(nav.languages)) candidates.push(...nav.languages);
     candidates.push(nav.language);
+  }
+
+  try {
+    if (Platform.OS === 'ios') {
+      const appleLangs =
+        NativeModules.SettingsManager?.settings?.AppleLanguages;
+      const appleLocale =
+        NativeModules.SettingsManager?.settings?.AppleLocale;
+      if (Array.isArray(appleLangs)) {
+        candidates.push(...appleLangs);
+      }
+      if (typeof appleLocale === 'string') {
+        candidates.push(appleLocale);
+      }
+    } else if (Platform.OS === 'android') {
+      const androidLocale = NativeModules.I18nManager?.localeIdentifier;
+      if (typeof androidLocale === 'string') {
+        candidates.push(androidLocale);
+      }
+    }
+  } catch {
+    // Ignore native module access errors.
   }
 
   try {

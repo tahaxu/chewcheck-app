@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -13,6 +12,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { RootStackParamList } from '../navigation/types';
 import { useApp, useI18n } from '../context/AppContext';
+import { useAppAlert } from '../context/AlertContext';
 import { SUPPORTED_LANGUAGES } from '../i18n/languages';
 import { HowScoringModal } from '../components/HowScoringModal';
 import {
@@ -20,6 +20,7 @@ import {
   TERMS_OF_USE_URL,
   openExternalUrl,
 } from '../constants/legal';
+import { openManageSubscriptionsSafe } from '../services/purchasesService';
 import { WeightUnit } from '../types/chewcheck';
 import { COLORS, RADII, SHADOWS } from '../theme/theme';
 
@@ -38,36 +39,81 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
     resetOnboarding,
   } = useApp();
   const { language, setLanguage, langMeta, t } = useI18n();
+  const { showAlert } = useAppAlert();
 
   const [scoringVisible, setScoringVisible] = useState(false);
   const [scanModeModalVisible, setScanModeModalVisible] = useState(false);
   const [langModalVisible, setLangModalVisible] = useState(false);
 
+  const handleOpenLink = async (url: string) => {
+    const opened = await openExternalUrl(url);
+    if (!opened) {
+      showAlert({
+        title: t('unableToOpenLinkTitle'),
+        message: t('unableToOpenLinkBody', { target: url }),
+        tone: 'warning',
+      });
+    }
+  };
+
+  const handleManageSubscription = async () => {
+    const opened = await openManageSubscriptionsSafe();
+    if (!opened) {
+      showAlert({
+        title: t('unableToOpenLinkTitle'),
+        message: t('unableToOpenLinkBody', {
+          target: 'https://apps.apple.com/account/subscriptions',
+        }),
+        tone: 'warning',
+      });
+    }
+  };
+
   const handleRestore = async () => {
     const res = await restoreProStatus();
-    Alert.alert(t('restorePurchases'), res.message);
+    const message =
+      res.status === 'restored'
+        ? t('restoreSuccessBody')
+        : res.status === 'not_found'
+        ? t('restoreNotFoundBody')
+        : res.status === 'dev_already_active'
+        ? t('restoreDevActiveBody')
+        : res.status === 'dev_not_found'
+        ? t('restoreDevNotFoundBody')
+        : res.errorDetail || t('restoreErrorBody');
+    showAlert({
+      title: t('restorePurchases'),
+      message,
+      tone: res.restored
+        ? 'success'
+        : res.status === 'error'
+        ? 'danger'
+        : 'info',
+    });
   };
 
   const handleClearHistory = () => {
-    Alert.alert(
-      t('clearHistoryTitle'),
-      t('clearHistoryBody'),
-      [
+    showAlert({
+      title: t('clearHistoryTitle'),
+      message: t('clearHistoryBody'),
+      tone: 'danger',
+      buttons: [
         { text: t('cancel'), style: 'cancel' },
         {
           text: t('clear'),
           style: 'destructive',
           onPress: () => clearHistory(),
         },
-      ]
-    );
+      ],
+    });
   };
 
   const handleResetAll = () => {
-    Alert.alert(
-      t('resetConfirmTitle'),
-      t('resetConfirmBody'),
-      [
+    showAlert({
+      title: t('resetConfirmTitle'),
+      message: t('resetConfirmBody'),
+      tone: 'danger',
+      buttons: [
         { text: t('cancel'), style: 'cancel' },
         {
           text: t('resetAndReplay'),
@@ -80,8 +126,8 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             });
           },
         },
-      ]
-    );
+      ],
+    });
   };
 
   return (
@@ -147,7 +193,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
                         active && styles.unitTextActive,
                       ]}
                     >
-                      {u}
+                      {u === 'lbs' ? t('lbsUnit') : t('kgUnit')}
                     </Text>
                   </Pressable>
                 );
@@ -210,6 +256,17 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
 
         {/* Group 2: Purchases & Data */}
         <View style={styles.group}>
+          {isPro && (
+            <Pressable onPress={handleManageSubscription} style={styles.row}>
+              <Text style={styles.rowTitle}>{t('manageSubscription')}</Text>
+              <Ionicons
+                name="open-outline"
+                size={16}
+                color={COLORS.textMuted}
+              />
+            </Pressable>
+          )}
+
           <Pressable onPress={handleRestore} style={styles.row}>
             <Text style={styles.rowTitle}>{t('restorePurchases')}</Text>
             <Ionicons
@@ -234,9 +291,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
         {/* Group 3: Legal & Version */}
         <View style={styles.group}>
           <Pressable
-            onPress={() =>
-              openExternalUrl(PRIVACY_POLICY_URL, `Visit ${PRIVACY_POLICY_URL}`)
-            }
+            onPress={() => handleOpenLink(PRIVACY_POLICY_URL)}
             style={styles.row}
           >
             <Text style={styles.rowTitleMuted}>{t('privacyPolicy')}</Text>
@@ -248,9 +303,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
           </Pressable>
 
           <Pressable
-            onPress={() =>
-              openExternalUrl(TERMS_OF_USE_URL, `Visit ${TERMS_OF_USE_URL}`)
-            }
+            onPress={() => handleOpenLink(TERMS_OF_USE_URL)}
             style={styles.row}
           >
             <Text style={styles.rowTitleMuted}>{t('termsOfUse')}</Text>
@@ -348,6 +401,8 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
               <Pressable
                 onPress={() => setLangModalVisible(false)}
                 style={styles.closeBtn}
+                accessibilityRole="button"
+                accessibilityLabel={t('close')}
               >
                 <Ionicons name="close" size={19} color={COLORS.textSecondary} />
               </Pressable>
