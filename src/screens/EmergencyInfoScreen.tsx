@@ -10,7 +10,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { RootStackParamList } from '../navigation/types';
-import { useApp } from '../context/AppContext';
+import { useApp, useI18n } from '../context/AppContext';
 import {
   EMERGENCY_HOTLINES,
   openExternalUrl,
@@ -38,6 +38,7 @@ export const EmergencyInfoScreen: React.FC<Props> = ({
   route,
 }) => {
   const { activePet } = useApp();
+  const { t } = useI18n();
   const foodName = route.params?.foodName;
 
   return (
@@ -50,31 +51,24 @@ export const EmergencyInfoScreen: React.FC<Props> = ({
             pressed && { opacity: 0.75 },
           ]}
           accessibilityRole="button"
-          accessibilityLabel="Back"
+          accessibilityLabel={t('back')}
         >
           <Ionicons name="chevron-back" size={22} color={COLORS.text} />
         </Pressable>
-        <Text style={styles.headerTitle}>Emergency Info</Text>
+        <Text style={styles.headerTitle}>{t('emergencyTitle')}</Text>
       </View>
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Solid Red Hero Card */}
         <View style={styles.heroCard}>
-          <Text style={styles.heroTitle}>
-            Contact a veterinarian immediately
-          </Text>
-          <Text style={styles.heroBody}>
-            Do not induce vomiting unless specifically instructed by a licensed
-            veterinarian or poison control specialist.
-          </Text>
+          <Text style={styles.heroTitle}>{t('emergencyHeroTitle')}</Text>
+          <Text style={styles.heroBody}>{t('emergencyHeroBody')}</Text>
         </View>
 
-        {/* Urgent Symptoms Card */}
         <View style={styles.card}>
-          <Text style={styles.cardLabel}>URGENT SYMPTOMS</Text>
+          <Text style={styles.cardLabel}>{t('urgentSymptoms')}</Text>
           <View style={styles.symptomList}>
             {URGENT_SYMPTOMS.map((symptom) => (
               <View key={symptom} style={styles.symptomRow}>
@@ -85,17 +79,13 @@ export const EmergencyInfoScreen: React.FC<Props> = ({
           </View>
         </View>
 
-        {/* Amber Fee & Verification Note */}
         <View style={styles.amberCard}>
           <Text style={styles.amberText}>
-            <Text style={styles.amberBold}>Important note:</Text> Consultation
-            fees may apply for poison control helplines. Verify current phone
-            numbers &amp; fees on official sites. Outside the US, contact your
-            nearest licensed emergency veterinarian immediately.
+            <Text style={styles.amberBold}>{t('emergencyNoteBold')}</Text>{' '}
+            {t('emergencyNoteBody')}
           </Text>
         </View>
 
-        {/* Poison Control Hotline Cards */}
         {EMERGENCY_HOTLINES.map((line) => (
           <Pressable
             key={line.id}
@@ -109,8 +99,6 @@ export const EmergencyInfoScreen: React.FC<Props> = ({
               styles.hotlineCard,
               pressed && { opacity: 0.85 },
             ]}
-            accessibilityRole="button"
-            accessibilityLabel={`Call ${line.title} at ${line.phoneDisplay}`}
           >
             <View style={styles.hotlineInfo}>
               <Text style={styles.hotlineTitle}>{line.title}</Text>
@@ -122,9 +110,8 @@ export const EmergencyInfoScreen: React.FC<Props> = ({
           </Pressable>
         ))}
 
-        {/* Quick Pet Info & Nearby Vet Map Shortcut */}
         <View style={styles.vetMetaCard}>
-          <Text style={styles.vetMetaLabel}>ACTIVE PET SUMMARY FOR VET</Text>
+          <Text style={styles.vetMetaLabel}>{t('activePetSummaryVet')}</Text>
           <Text style={styles.vetMetaValue}>
             {getSpeciesEmoji(activePet.species)} {activePet.name} •{' '}
             {getSpeciesLabel(activePet.species)} •{' '}
@@ -132,7 +119,7 @@ export const EmergencyInfoScreen: React.FC<Props> = ({
             {formatWeight(activePet.weight, activePet.weightUnit)}
           </Text>
           {foodName ? (
-            <Text style={styles.vetMetaSub}>Suspected item: {foodName}</Text>
+            <Text style={styles.vetMetaSub}>{foodName}</Text>
           ) : null}
           <Pressable
             onPress={() =>
@@ -147,7 +134,7 @@ export const EmergencyInfoScreen: React.FC<Props> = ({
             ]}
           >
             <Ionicons name="location-outline" size={17} color={COLORS.white} />
-            <Text style={styles.mapBtnText}>Find 24/7 Emergency Vet Nearby</Text>
+            <Text style={styles.mapBtnText}>{t('findNearbyVet')}</Text>
           </Pressable>
         </View>
       </ScrollView>

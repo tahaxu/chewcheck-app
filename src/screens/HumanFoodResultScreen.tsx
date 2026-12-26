@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Alert,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,7 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { RootStackParamList } from '../navigation/types';
-import { useApp } from '../context/AppContext';
+import { useApp, useI18n } from '../context/AppContext';
 import {
   buildPersonalizedFoodRule,
   findFoodForAlternative,
@@ -34,18 +35,26 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
   navigation,
   route,
 }) => {
-  const { itemType, itemId, source = 'LOCAL REFERENCE', overrideSpecies } =
-    route.params;
+  const {
+    itemType,
+    itemId,
+    source = 'LOCAL REFERENCE',
+    overrideSpecies,
+    photoUri,
+    aiFood: routeAiFood,
+  } = route.params;
 
   const {
     pets,
     activePet,
+    aiFoods,
     isPro,
     setActivePet,
     isFavorite,
     toggleFavorite,
     recordHumanFoodCheck,
   } = useApp();
+  const { t } = useI18n();
 
   const [previewSpecies, setPreviewSpecies] = useState<PetSpecies | null>(
     overrideSpecies ?? null
@@ -62,7 +71,11 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
   }, [activePet, previewSpecies]);
 
   const humanFood =
-    itemType === 'human_food' ? getHumanFoodById(itemId) : undefined;
+    itemType === 'human_food'
+      ? getHumanFoodById(itemId) ??
+        routeAiFood ??
+        aiFoods.find((f) => f.id === itemId)
+      : undefined;
   const petIngredient =
     itemType === 'pet_ingredient' ? getPetIngredientById(itemId) : undefined;
 
@@ -70,7 +83,7 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
     if (humanFood) {
       const rule = buildPersonalizedFoodRule(humanFood, effectivePet);
       return {
-        headerLabel: 'HUMAN FOOD RESULT',
+        headerLabel: t('humanFoodResult'),
         name: humanFood.name,
         verdict: rule.verdict,
         whyItMatters: rule.whyItMatters,
@@ -84,11 +97,11 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
         (a) =>
           a !== 'None / Not Sure' &&
           petIngredient.allergenTags.some(
-            (t) => t.toLowerCase() === a.toLowerCase()
+            (tg) => tg.toLowerCase() === a.toLowerCase()
           )
       );
       return {
-        headerLabel: 'PET INGREDIENT RESULT',
+        headerLabel: t('petIngredientResult'),
         name: petIngredient.name,
         verdict: matchedAllergy ? 'avoid' : petIngredient.verdict,
         whyItMatters: matchedAllergy
@@ -100,7 +113,7 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
       };
     }
     return null;
-  }, [humanFood, petIngredient, effectivePet]);
+  }, [humanFood, petIngredient, effectivePet, t]);
 
   const favorited = isFavorite(itemType, itemId);
 
@@ -108,12 +121,12 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
     return (
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <View style={styles.notFound}>
-          <Text style={styles.notFoundTitle}>Item not found</Text>
+          <Text style={styles.notFoundTitle}>{t('itemNotFound')}</Text>
           <Pressable
             onPress={() => navigation.goBack()}
             style={styles.backFallbackBtn}
           >
-            <Text style={styles.backFallbackText}>Go Back</Text>
+            <Text style={styles.backFallbackText}>{t('goBack')}</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -121,12 +134,26 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
   }
 
   const meta = VERDICT_META[display.verdict];
+  const heroTitle =
+    display.verdict === 'avoid'
+      ? t('heroAvoid')
+      : display.verdict === 'caution'
+      ? t('heroCaution')
+      : t('heroSafe');
+
+  const sourceLabel =
+    source === 'AI ANALYSIS'
+      ? t('aiAnalysisBadge')
+      : source === 'QUICK CHECK'
+      ? t('quickCheckBadge')
+      : t('localReferenceBadge');
+
   const petBadgeText = previewSpecies
-    ? `Preview • ${getSpeciesLabel(previewSpecies)} • ${getAgeStageLabel(
+    ? `${getSpeciesLabel(previewSpecies)} • ${getAgeStageLabel(
         effectivePet.ageStage,
         effectivePet.species
       )} • ${formatWeight(effectivePet.weight, effectivePet.weightUnit)}`
-    : `For ${effectivePet.name} • ${getSpeciesLabel(
+    : `${effectivePet.name} • ${getSpeciesLabel(
         effectivePet.species
       )} • ${getAgeStageLabel(
         effectivePet.ageStage,
@@ -145,10 +172,7 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
       });
       return;
     }
-    Alert.alert(
-      altLabel,
-      'Always verify treats are plain, unseasoned, and matched to your pet’s allergies and portion size.'
-    );
+    Alert.alert(altLabel, t('generalDisclaimer'));
   };
 
   const handleAddPet = () => {
@@ -161,7 +185,6 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      {/* Top Bar */}
       <View style={styles.topBar}>
         <Pressable
           onPress={() => navigation.goBack()}
@@ -170,7 +193,7 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
             pressed && { opacity: 0.75 },
           ]}
           accessibilityRole="button"
-          accessibilityLabel="Back"
+          accessibilityLabel={t('back')}
         >
           <Ionicons name="chevron-back" size={22} color={COLORS.text} />
         </Pressable>
@@ -184,9 +207,6 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
             pressed && { opacity: 0.75 },
           ]}
           accessibilityRole="button"
-          accessibilityLabel={
-            favorited ? 'Remove from favorites' : 'Save to favorites'
-          }
         >
           <Ionicons
             name={favorited ? 'heart' : 'heart-outline'}
@@ -200,18 +220,23 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Full-bleed Verdict Hero Card */}
         <View style={[styles.heroCard, { backgroundColor: meta.color }]}>
-          <Text style={styles.heroSource}>{source}</Text>
-          <Text style={styles.heroTitle}>{meta.heroTitle}</Text>
-          <Text style={styles.heroFoodName}>{display.name}</Text>
+          <View style={styles.heroTopRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.heroSource}>{sourceLabel}</Text>
+              <Text style={styles.heroTitle}>{heroTitle}</Text>
+              <Text style={styles.heroFoodName}>{display.name}</Text>
+            </View>
+            {photoUri ? (
+              <Image source={{ uri: photoUri }} style={styles.photoThumb} />
+            ) : null}
+          </View>
 
           <View style={styles.petBadge}>
             <Text style={styles.petBadgeText}>{petBadgeText}</Text>
           </View>
         </View>
 
-        {/* Emergency Vet Info Button */}
         {(display.verdict === 'avoid' || display.verdict === 'caution') && (
           <Pressable
             onPress={() =>
@@ -222,8 +247,6 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
               display.verdict === 'caution' && styles.emergencyBtnCaution,
               pressed && { opacity: 0.85 },
             ]}
-            accessibilityRole="button"
-            accessibilityLabel="Emergency Vet Info"
           >
             <Ionicons
               name="warning-outline"
@@ -240,38 +263,36 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
                 display.verdict === 'caution' && { color: COLORS.cautionText },
               ]}
             >
-              Emergency Vet Info
+              {t('emergencyVetInfo')}
             </Text>
           </Pressable>
         )}
 
-        {/* Why It Matters */}
         <View style={styles.infoCard}>
-          <Text style={styles.cardLabel}>WHY IT MATTERS</Text>
+          <Text style={styles.cardLabel}>{t('whyItMatters')}</Text>
           <Text style={styles.cardBody}>{display.whyItMatters}</Text>
         </View>
 
-        {/* Serving & Prep Tips */}
         <View style={styles.infoCard}>
-          <Text style={styles.cardLabel}>SERVING &amp; PREP TIPS</Text>
+          <Text style={styles.cardLabel}>{t('servingAndPrepTips')}</Text>
           <Text style={styles.cardBody}>{display.servingAndPrepTips}</Text>
         </View>
 
-        {/* Warning Signs */}
-        <View style={styles.infoCard}>
-          <Text style={styles.cardLabelRed}>WARNING SIGNS</Text>
-          {display.warningSigns.map((sign) => (
-            <View key={sign} style={styles.bulletRow}>
-              <Text style={styles.bullet}>•</Text>
-              <Text style={styles.bulletText}>{sign}</Text>
-            </View>
-          ))}
-        </View>
+        {display.warningSigns.length > 0 && (
+          <View style={styles.infoCard}>
+            <Text style={styles.cardLabelRed}>{t('warningSigns')}</Text>
+            {display.warningSigns.map((sign) => (
+              <View key={sign} style={styles.bulletRow}>
+                <Text style={styles.bullet}>•</Text>
+                <Text style={styles.bulletText}>{sign}</Text>
+              </View>
+            ))}
+          </View>
+        )}
 
-        {/* Safer Alternatives */}
         {display.saferAlternatives.length > 0 && (
           <View style={styles.infoCard}>
-            <Text style={styles.cardLabelGreen}>SAFER ALTERNATIVES</Text>
+            <Text style={styles.cardLabelGreen}>{t('saferAlternatives')}</Text>
             <View style={styles.altRow}>
               {display.saferAlternatives.map((alt) => (
                 <Pressable
@@ -289,7 +310,6 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
           </View>
         )}
 
-        {/* Bottom Actions */}
         <View style={styles.bottomActions}>
           <Pressable
             onPress={() => setSwitcherOpen(true)}
@@ -298,7 +318,9 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
               pressed && { opacity: 0.85 },
             ]}
           >
-            <Text style={styles.secondaryBtnText}>Check for Another Pet</Text>
+            <Text style={styles.secondaryBtnText}>
+              {t('checkForAnotherPet')}
+            </Text>
           </Pressable>
           <Pressable
             onPress={() =>
@@ -311,13 +333,11 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
               pressed && { opacity: 0.9 },
             ]}
           >
-            <Text style={styles.primaryBtnText}>Scan Another</Text>
+            <Text style={styles.primaryBtnText}>{t('scanAnother')}</Text>
           </Pressable>
         </View>
 
-        <Text style={styles.footerDisclaimer}>
-          General info only — not veterinary advice.
-        </Text>
+        <Text style={styles.footerDisclaimer}>{t('generalDisclaimer')}</Text>
       </ScrollView>
 
       <PetSwitcherModal
@@ -336,10 +356,7 @@ export const HumanFoodResultScreen: React.FC<Props> = ({
 };
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-  },
+  safe: { flex: 1, backgroundColor: COLORS.bg },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -370,30 +387,38 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
     gap: 12,
   },
-  heroCard: {
-    borderRadius: RADII.hero,
-    padding: 20,
-    ...SHADOWS.card,
+  heroCard: { borderRadius: RADII.hero, padding: 20, ...SHADOWS.card },
+  heroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    marginBottom: 12,
+  },
+  photoThumb: {
+    width: 64,
+    height: 64,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.45)',
   },
   heroSource: {
     fontSize: 11.5,
     fontWeight: '800',
     color: 'rgba(255,255,255,0.88)',
     letterSpacing: 0.8,
-    marginBottom: 6,
+    marginBottom: 5,
   },
   heroTitle: {
-    fontSize: 28,
+    fontSize: 27,
     fontWeight: '900',
     color: COLORS.white,
     letterSpacing: -0.5,
     marginBottom: 4,
   },
   heroFoodName: {
-    fontSize: 17,
+    fontSize: 16.5,
     fontWeight: '700',
     color: COLORS.white,
-    marginBottom: 14,
   },
   petBadge: {
     alignSelf: 'flex-start',
@@ -402,11 +427,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 5,
   },
-  petBadgeText: {
-    fontSize: 12.5,
-    fontWeight: '600',
-    color: COLORS.white,
-  },
+  petBadgeText: { fontSize: 12.5, fontWeight: '600', color: COLORS.white },
   emergencyBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -422,11 +443,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.cautionSoft,
     borderColor: COLORS.cautionBorder,
   },
-  emergencyBtnText: {
-    fontSize: 14.5,
-    fontWeight: '700',
-    color: COLORS.avoidText,
-  },
+  emergencyBtnText: { fontSize: 14.5, fontWeight: '700', color: COLORS.avoidText },
   infoCard: {
     backgroundColor: COLORS.white,
     borderWidth: 1,
@@ -456,48 +473,19 @@ const styles = StyleSheet.create({
     letterSpacing: 0.7,
     marginBottom: 10,
   },
-  cardBody: {
-    fontSize: 14.5,
-    lineHeight: 22,
-    color: COLORS.text,
-  },
-  bulletRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 5,
-  },
-  bullet: {
-    fontSize: 15,
-    color: COLORS.text,
-    lineHeight: 21,
-  },
-  bulletText: {
-    flex: 1,
-    fontSize: 14.5,
-    lineHeight: 21,
-    color: COLORS.text,
-  },
-  altRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
+  cardBody: { fontSize: 14.5, lineHeight: 22, color: COLORS.text },
+  bulletRow: { flexDirection: 'row', gap: 8, marginBottom: 5 },
+  bullet: { fontSize: 15, color: COLORS.text, lineHeight: 21 },
+  bulletText: { flex: 1, fontSize: 14.5, lineHeight: 21, color: COLORS.text },
+  altRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   altPill: {
     backgroundColor: COLORS.safeBg,
     borderRadius: RADII.pill,
     paddingHorizontal: 13,
     paddingVertical: 7,
   },
-  altText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.safeText,
-  },
-  bottomActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 6,
-  },
+  altText: { fontSize: 13, fontWeight: '700', color: COLORS.safeText },
+  bottomActions: { flexDirection: 'row', gap: 10, marginTop: 6 },
   secondaryBtn: {
     flex: 1,
     backgroundColor: COLORS.white,
@@ -525,11 +513,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.white,
-  },
+  primaryBtnText: { fontSize: 14, fontWeight: '700', color: COLORS.white },
   footerDisclaimer: {
     fontSize: 12,
     color: COLORS.textMuted,
@@ -554,8 +538,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 22,
     paddingVertical: 12,
   },
-  backFallbackText: {
-    color: COLORS.white,
-    fontWeight: '700',
-  },
+  backFallbackText: { color: COLORS.white, fontWeight: '700' },
 });

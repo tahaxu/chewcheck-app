@@ -12,7 +12,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { RootStackParamList } from '../navigation/types';
-import { useApp } from '../context/AppContext';
+import { useApp, useI18n } from '../context/AppContext';
+import { SUPPORTED_LANGUAGES } from '../i18n/languages';
 import { HowScoringModal } from '../components/HowScoringModal';
 import {
   PRIVACY_POLICY_URL,
@@ -28,7 +29,6 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
   const {
     isPro,
     proPlan,
-    isSimulatedPro,
     defaultWeightUnit,
     defaultScanMode,
     setDefaultWeightUnit,
@@ -37,31 +37,27 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
     clearHistory,
     resetOnboarding,
   } = useApp();
+  const { language, setLanguage, langMeta, t } = useI18n();
 
   const [scoringVisible, setScoringVisible] = useState(false);
   const [scanModeModalVisible, setScanModeModalVisible] = useState(false);
+  const [langModalVisible, setLangModalVisible] = useState(false);
 
   const handleRestore = async () => {
     const res = await restoreProStatus();
-    Alert.alert(
-      res.restored ? 'Purchases Restored' : 'Restore Purchases',
-      res.message
-    );
+    Alert.alert(t('restorePurchases'), res.message);
   };
 
   const handleClearHistory = () => {
     Alert.alert(
-      'Clear Scan History',
-      'Remove all saved checks from this device?',
+      t('clearHistoryTitle'),
+      t('clearHistoryBody'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('cancel'), style: 'cancel' },
         {
-          text: 'Clear History',
+          text: t('clear'),
           style: 'destructive',
-          onPress: () => {
-            clearHistory();
-            Alert.alert('Cleared', 'Your scan history has been cleared.');
-          },
+          onPress: () => clearHistory(),
         },
       ]
     );
@@ -69,12 +65,12 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
 
   const handleResetAll = () => {
     Alert.alert(
-      'Reset All Local Data',
-      'This removes all pet profiles, favorites, and history and replays onboarding.',
+      t('resetConfirmTitle'),
+      t('resetConfirmBody'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('cancel'), style: 'cancel' },
         {
-          text: 'Reset & Replay',
+          text: t('resetAndReplay'),
           style: 'destructive',
           onPress: async () => {
             await resetOnboarding();
@@ -90,7 +86,6 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
-      {/* Left-aligned Header */}
       <View style={styles.topBar}>
         <Pressable
           onPress={() => navigation.goBack()}
@@ -99,11 +94,11 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             pressed && { opacity: 0.75 },
           ]}
           accessibilityRole="button"
-          accessibilityLabel="Back"
+          accessibilityLabel={t('back')}
         >
           <Ionicons name="chevron-back" size={22} color={COLORS.text} />
         </Pressable>
-        <Text style={styles.headerTitle}>Settings</Text>
+        <Text style={styles.headerTitle}>{t('settingsTitle')}</Text>
       </View>
 
       <ScrollView
@@ -117,22 +112,17 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             styles.proCard,
             pressed && { opacity: 0.92 },
           ]}
-          accessibilityRole="button"
         >
           <View style={styles.proInfo}>
             <Text style={styles.proTitle}>
               {isPro
-                ? `ChewCheck Pro Active (${
-                    proPlan === 'weekly' ? 'Weekly' : 'Yearly'
+                ? `${t('proActiveTitle')} (${
+                    proPlan === 'weekly' ? t('weeklyPlan') : t('yearlyPlan')
                   })`
-                : 'Upgrade to Pro'}
+                : t('upgradeToPro')}
             </Text>
             <Text style={styles.proSub}>
-              {isPro
-                ? isSimulatedPro
-                  ? 'Active in simulated test mode • Tap to manage'
-                  : 'Subscription active • Tap to manage plans'
-                : 'Unlock unlimited AI & multi-pet profiles'}
+              {isPro ? t('proActiveSub') : t('upgradeToProSub')}
             </Text>
           </View>
           <Ionicons name="arrow-forward" size={20} color={COLORS.white} />
@@ -141,7 +131,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
         {/* Group 1: Preferences & Safety */}
         <View style={styles.group}>
           <View style={styles.row}>
-            <Text style={styles.rowTitle}>Weight Unit</Text>
+            <Text style={styles.rowTitle}>{t('weightUnit')}</Text>
             <View style={styles.unitToggle}>
               {(['lbs', 'kg'] as WeightUnit[]).map((u) => {
                 const active = defaultWeightUnit === u;
@@ -166,13 +156,32 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
           </View>
 
           <Pressable
+            onPress={() => setLangModalVisible(true)}
+            style={styles.row}
+          >
+            <Text style={styles.rowTitle}>{t('languageLabel')}</Text>
+            <View style={styles.dropdownVal}>
+              <Text style={styles.dropdownValText}>
+                {langMeta.flag} {langMeta.nativeName}
+              </Text>
+              <Ionicons
+                name="chevron-down"
+                size={15}
+                color={COLORS.primaryDark}
+              />
+            </View>
+          </Pressable>
+
+          <Pressable
             onPress={() => setScanModeModalVisible(true)}
             style={styles.row}
           >
-            <Text style={styles.rowTitle}>Default Scan Mode</Text>
+            <Text style={styles.rowTitle}>{t('defaultScanMode')}</Text>
             <View style={styles.dropdownVal}>
               <Text style={styles.dropdownValText}>
-                {defaultScanMode === 'label' ? 'Ingredient Label' : 'Human Food'}
+                {defaultScanMode === 'label'
+                  ? t('scanIngredientLabel')
+                  : t('scanHumanFood')}
               </Text>
               <Ionicons
                 name="chevron-down"
@@ -186,9 +195,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             onPress={() => navigation.navigate('EmergencyInfo')}
             style={styles.row}
           >
-            <Text style={styles.rowTitleDanger}>
-              Emergency Info (Always Free)
-            </Text>
+            <Text style={styles.rowTitleDanger}>{t('emergencyInfoFree')}</Text>
             <Ionicons name="arrow-forward" size={17} color={COLORS.avoid} />
           </Pressable>
 
@@ -196,7 +203,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             onPress={() => setScoringVisible(true)}
             style={[styles.row, styles.rowLast]}
           >
-            <Text style={styles.rowTitle}>How Scoring Works</Text>
+            <Text style={styles.rowTitle}>{t('howScoringWorks')}</Text>
             <Ionicons name="arrow-forward" size={17} color={COLORS.text} />
           </Pressable>
         </View>
@@ -204,7 +211,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
         {/* Group 2: Purchases & Data */}
         <View style={styles.group}>
           <Pressable onPress={handleRestore} style={styles.row}>
-            <Text style={styles.rowTitle}>Restore Purchases</Text>
+            <Text style={styles.rowTitle}>{t('restorePurchases')}</Text>
             <Ionicons
               name="chevron-forward"
               size={17}
@@ -213,16 +220,14 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
           </Pressable>
 
           <Pressable onPress={handleClearHistory} style={styles.row}>
-            <Text style={styles.rowTitle}>Clear Scan History</Text>
+            <Text style={styles.rowTitle}>{t('clearScanHistory')}</Text>
           </Pressable>
 
           <Pressable
             onPress={handleResetAll}
             style={[styles.row, styles.rowLast]}
           >
-            <Text style={styles.rowTitleDanger}>
-              Reset All Local Data (Replay Onboarding)
-            </Text>
+            <Text style={styles.rowTitleDanger}>{t('resetAllLocalData')}</Text>
           </Pressable>
         </View>
 
@@ -230,14 +235,11 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
         <View style={styles.group}>
           <Pressable
             onPress={() =>
-              openExternalUrl(
-                PRIVACY_POLICY_URL,
-                `Visit ${PRIVACY_POLICY_URL}`
-              )
+              openExternalUrl(PRIVACY_POLICY_URL, `Visit ${PRIVACY_POLICY_URL}`)
             }
             style={styles.row}
           >
-            <Text style={styles.rowTitleMuted}>Privacy Policy</Text>
+            <Text style={styles.rowTitleMuted}>{t('privacyPolicy')}</Text>
             <Ionicons
               name="open-outline"
               size={16}
@@ -251,7 +253,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
             }
             style={styles.row}
           >
-            <Text style={styles.rowTitleMuted}>Terms of Use (EULA)</Text>
+            <Text style={styles.rowTitleMuted}>{t('termsOfUse')}</Text>
             <Ionicons
               name="open-outline"
               size={16}
@@ -260,13 +262,13 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
           </Pressable>
 
           <View style={[styles.row, styles.rowLast]}>
-            <Text style={styles.versionLabel}>App Version</Text>
+            <Text style={styles.versionLabel}>{t('appVersion')}</Text>
             <Text style={styles.versionValue}>ChewCheck v1.0.0</Text>
           </View>
         </View>
       </ScrollView>
 
-      {/* Default Scan Mode Picker Sheet */}
+      {/* Default Scan Mode Modal */}
       <Modal
         visible={scanModeModalVisible}
         transparent
@@ -278,18 +280,18 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
           onPress={() => setScanModeModalVisible(false)}
         >
           <Pressable style={styles.pickerSheet} onPress={() => undefined}>
-            <Text style={styles.pickerTitle}>Default Scan Mode</Text>
+            <Text style={styles.pickerTitle}>{t('defaultScanMode')}</Text>
             {(
               [
                 {
                   key: 'human',
-                  title: 'Human Food',
-                  desc: 'Open directly to human food safety checks',
+                  title: t('scanHumanFood'),
+                  desc: t('photoOrQuickCheck'),
                 },
                 {
                   key: 'label',
-                  title: 'Ingredient Label',
-                  desc: 'Open directly to pet food label scanning',
+                  title: t('scanIngredientLabel'),
+                  desc: t('scoreAndAllergenAlert'),
                 },
               ] as const
             ).map((opt) => {
@@ -328,6 +330,72 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
         </Pressable>
       </Modal>
 
+      {/* Language Picker Modal (Tier 1 Countries + Turkish) */}
+      <Modal
+        visible={langModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setLangModalVisible(false)}
+      >
+        <Pressable
+          style={styles.sheetBackdrop}
+          onPress={() => setLangModalVisible(false)}
+        >
+          <Pressable style={styles.langSheet} onPress={() => undefined}>
+            <View style={styles.handle} />
+            <View style={styles.langHeader}>
+              <Text style={styles.pickerTitle}>{t('selectLanguage')}</Text>
+              <Pressable
+                onPress={() => setLangModalVisible(false)}
+                style={styles.closeBtn}
+              >
+                <Ionicons name="close" size={19} color={COLORS.textSecondary} />
+              </Pressable>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {SUPPORTED_LANGUAGES.map((lang) => {
+                const selected = lang.code === language;
+                return (
+                  <Pressable
+                    key={lang.code}
+                    onPress={() => {
+                      setLanguage(lang.code);
+                      setLangModalVisible(false);
+                    }}
+                    style={[
+                      styles.langRow,
+                      selected && styles.pickerRowActive,
+                    ]}
+                  >
+                    <Text style={styles.langFlag}>{lang.flag}</Text>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[
+                          styles.pickerOptTitle,
+                          selected && { color: COLORS.primaryDark },
+                        ]}
+                      >
+                        {lang.nativeName}
+                      </Text>
+                      <Text style={styles.pickerOptDesc}>
+                        {lang.englishName}
+                      </Text>
+                    </View>
+                    {selected && (
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={22}
+                        color={COLORS.primary}
+                      />
+                    )}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
       <HowScoringModal
         visible={scoringVisible}
         onClose={() => setScoringVisible(false)}
@@ -337,10 +405,7 @@ export const SettingsScreen: React.FC<Props> = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-  },
+  safe: { flex: 1, backgroundColor: COLORS.bg },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -382,19 +447,14 @@ const styles = StyleSheet.create({
     gap: 12,
     ...SHADOWS.fab,
   },
-  proInfo: {
-    flex: 1,
-  },
+  proInfo: { flex: 1 },
   proTitle: {
     fontSize: 18,
     fontWeight: '800',
     color: COLORS.white,
     marginBottom: 3,
   },
-  proSub: {
-    fontSize: 13.5,
-    color: 'rgba(255,255,255,0.88)',
-  },
+  proSub: { fontSize: 13.5, color: 'rgba(255,255,255,0.88)' },
   group: {
     backgroundColor: COLORS.white,
     borderWidth: 1,
@@ -413,15 +473,8 @@ const styles = StyleSheet.create({
     borderBottomColor: COLORS.surfaceMuted,
     gap: 12,
   },
-  rowLast: {
-    borderBottomWidth: 0,
-  },
-  rowTitle: {
-    flex: 1,
-    fontSize: 15.5,
-    fontWeight: '700',
-    color: COLORS.text,
-  },
+  rowLast: { borderBottomWidth: 0 },
+  rowTitle: { flex: 1, fontSize: 15.5, fontWeight: '700', color: COLORS.text },
   rowTitleDanger: {
     flex: 1,
     fontSize: 15.5,
@@ -441,62 +494,80 @@ const styles = StyleSheet.create({
     padding: 3,
     gap: 2,
   },
-  unitBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 7,
-  },
-  unitBtnActive: {
-    backgroundColor: COLORS.white,
-    ...SHADOWS.soft,
-  },
-  unitText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
-  },
-  unitTextActive: {
-    color: COLORS.text,
-    fontWeight: '700',
-  },
-  dropdownVal: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
+  unitBtn: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 7 },
+  unitBtnActive: { backgroundColor: COLORS.white, ...SHADOWS.soft },
+  unitText: { fontSize: 13, fontWeight: '600', color: COLORS.textSecondary },
+  unitTextActive: { color: COLORS.text, fontWeight: '700' },
+  dropdownVal: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   dropdownValText: {
     fontSize: 14.5,
     fontWeight: '700',
     color: COLORS.primaryDark,
   },
-  versionLabel: {
-    fontSize: 14.5,
-    color: COLORS.textMuted,
-    fontWeight: '500',
-  },
-  versionValue: {
-    fontSize: 14.5,
-    color: COLORS.textMuted,
-    fontWeight: '500',
-  },
+  versionLabel: { fontSize: 14.5, color: COLORS.textMuted, fontWeight: '500' },
+  versionValue: { fontSize: 14.5, color: COLORS.textMuted, fontWeight: '500' },
   modalBackdrop: {
     flex: 1,
     backgroundColor: COLORS.overlay,
     justifyContent: 'center',
     paddingHorizontal: 24,
   },
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: COLORS.overlay,
+    justifyContent: 'flex-end',
+  },
+  langSheet: {
+    backgroundColor: COLORS.white,
+    borderTopLeftRadius: RADII.sheet,
+    borderTopRightRadius: RADII.sheet,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 28,
+    maxHeight: '78%',
+  },
+  handle: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.borderStrong,
+    marginBottom: 12,
+  },
+  langHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  closeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: COLORS.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  langRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    borderRadius: RADII.input,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    marginBottom: 8,
+  },
+  langFlag: { fontSize: 22 },
   pickerSheet: {
     backgroundColor: COLORS.white,
     borderRadius: RADII.hero,
     padding: 20,
     gap: 10,
   },
-  pickerTitle: {
-    fontSize: 17,
-    fontWeight: '800',
-    color: COLORS.text,
-    marginBottom: 4,
-  },
+  pickerTitle: { fontSize: 18, fontWeight: '800', color: COLORS.text },
   pickerRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -511,14 +582,6 @@ const styles = StyleSheet.create({
     borderColor: COLORS.primary,
     backgroundColor: COLORS.primarySoft,
   },
-  pickerOptTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: COLORS.text,
-  },
-  pickerOptDesc: {
-    fontSize: 12.5,
-    color: COLORS.textSecondary,
-    marginTop: 2,
-  },
+  pickerOptTitle: { fontSize: 15, fontWeight: '700', color: COLORS.text },
+  pickerOptDesc: { fontSize: 12.5, color: COLORS.textSecondary, marginTop: 2 },
 });

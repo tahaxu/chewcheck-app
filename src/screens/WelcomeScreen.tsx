@@ -12,23 +12,21 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { RootStackParamList } from '../navigation/types';
 import { ShieldPawIcon } from '../components/ShieldPawIcon';
-import { useApp } from '../context/AppContext';
+import { useApp, useI18n } from '../context/AppContext';
 import { COLORS, RADII, SHADOWS } from '../theme/theme';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Welcome'>;
 
 export const WelcomeScreen: React.FC<Props> = ({ navigation }) => {
   const { restoreProStatus } = useApp();
+  const { t } = useI18n();
   const [restoring, setRestoring] = useState(false);
 
   const handleRestore = async () => {
     setRestoring(true);
     try {
       const result = await restoreProStatus();
-      Alert.alert(
-        result.restored ? 'Purchases Restored' : 'Restore Purchases',
-        result.message
-      );
+      Alert.alert(t('restorePurchases'), result.message);
     } finally {
       setRestoring(false);
     }
@@ -54,10 +52,7 @@ export const WelcomeScreen: React.FC<Props> = ({ navigation }) => {
             <ShieldPawIcon size={40} color={COLORS.white} />
           </View>
           <Text style={styles.title}>ChewCheck</Text>
-          <Text style={styles.subtitle}>
-            Instant human food safety &amp; pet{'\n'}food label checks tailored
-            to your{'\n'}dog or cat.
-          </Text>
+          <Text style={styles.subtitle}>{t('welcomeSubtitle')}</Text>
         </View>
 
         <View style={styles.features}>
@@ -66,10 +61,8 @@ export const WelcomeScreen: React.FC<Props> = ({ navigation }) => {
               <Text style={styles.featureEmoji}>🥑</Text>
             </View>
             <View style={styles.featureBody}>
-              <Text style={styles.featureTitle}>Check Human Foods</Text>
-              <Text style={styles.featureDesc}>
-                Safe, Caution, or Avoid tailored to species &amp; weight.
-              </Text>
+              <Text style={styles.featureTitle}>{t('welcomeFeat1Title')}</Text>
+              <Text style={styles.featureDesc}>{t('welcomeFeat1Desc')}</Text>
             </View>
           </View>
 
@@ -78,10 +71,8 @@ export const WelcomeScreen: React.FC<Props> = ({ navigation }) => {
               <Text style={styles.featureEmoji}>🏷️</Text>
             </View>
             <View style={styles.featureBody}>
-              <Text style={styles.featureTitle}>Scan Pet Food Labels</Text>
-              <Text style={styles.featureDesc}>
-                Score ingredients 0–100 and catch hidden allergens.
-              </Text>
+              <Text style={styles.featureTitle}>{t('welcomeFeat2Title')}</Text>
+              <Text style={styles.featureDesc}>{t('welcomeFeat2Desc')}</Text>
             </View>
           </View>
         </View>
@@ -97,25 +88,18 @@ export const WelcomeScreen: React.FC<Props> = ({ navigation }) => {
               styles.ctaBtn,
               pressed && { opacity: 0.92, transform: [{ scale: 0.99 }] },
             ]}
-            accessibilityRole="button"
-            accessibilityLabel="Get Started"
           >
-            <Text style={styles.ctaText}>Get Started</Text>
+            <Text style={styles.ctaText}>{t('getStarted')}</Text>
           </Pressable>
 
           <View style={styles.footerLinks}>
-            <Text style={styles.footerMeta}>Takes 15 seconds</Text>
+            <Text style={styles.footerMeta}>{t('takes15Seconds')}</Text>
             <Text style={styles.footerDot}>•</Text>
-            <Pressable
-              onPress={handleRestore}
-              disabled={restoring}
-              accessibilityRole="button"
-              accessibilityLabel="Restore Purchases"
-            >
+            <Pressable onPress={handleRestore} disabled={restoring}>
               {restoring ? (
                 <ActivityIndicator size="small" color={COLORS.textSecondary} />
               ) : (
-                <Text style={styles.restoreLink}>Restore Purchases</Text>
+                <Text style={styles.restoreLink}>{t('restorePurchases')}</Text>
               )}
             </Pressable>
           </View>

@@ -1,15 +1,10 @@
-import React, {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import React, { useCallback, useMemo } from 'react';
+import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   CheckHistoryItem,
+  FREE_FOOD_CHECK_LIMIT,
+  FREE_SEARCH_LIMIT,
   HumanFoodItem,
   LabelAnalysisResult,
   PetIngredientItem,
@@ -18,6 +13,17 @@ import {
   WeightUnit,
 } from '../types/chewcheck';
 import { buildPersonalizedFoodRule } from '../data/foods';
+import {
+  LanguageCode,
+  detectDeviceLanguage,
+  getLanguageMeta,
+  isSupportedLanguage,
+} from '../i18n/languages';
+import {
+  Translations,
+  formatTemplate,
+  getTranslations,
+} from '../i18n/translations';
 import {
   getCustomerInfoSafe,
   hasActiveProEntitlement,
@@ -50,12 +56,16 @@ interface PersistedState {
   pets: PetProfile[];
   activePetId: string | null;
   history: CheckHistoryItem[];
+  aiFoods: HumanFoodItem[];
   favorites: string[]; // `${kind}:${itemId}`
   isPro: boolean;
   proPlan: ProPlan | null;
   isSimulatedPro: boolean;
   defaultWeightUnit: WeightUnit;
   defaultScanMode: 'human' | 'label';
+  language: LanguageCode;
+  foodChecksUsed: number;
+  searchQueriesUsed: number;
 }
 
 const INITIAL_PERSISTED: PersistedState = {
@@ -63,12 +73,16 @@ const INITIAL_PERSISTED: PersistedState = {
   pets: [],
   activePetId: null,
   history: [],
+  aiFoods: [],
   favorites: [],
   isPro: false,
   proPlan: null,
   isSimulatedPro: false,
   defaultWeightUnit: 'lbs',
   defaultScanMode: 'human',
+  language: detectDeviceLanguage(),
+  foodChecksUsed: 0,
+  searchQueriesUsed: 0,
 };
 
 function makeFavoriteKey(
@@ -98,12 +112,24 @@ interface AppContextValue {
   pets: PetProfile[];
   activePet: PetProfile;
   history: CheckHistoryItem[];
+  aiFoods: HumanFoodItem[];
   favorites: string[];
   isPro: boolean;
   proPlan: ProPlan | null;
   isSimulatedPro: boolean;
   defaultWeightUnit: WeightUnit;
   defaultScanMode: 'human' | 'label';
+  language: LanguageCode;
+
+  // Quotas
+  foodChecksUsed: number;
+  searchQueriesUsed: number;
+  remainingFoodChecks: number;
+  remainingSearches: number;
+  canPerformFoodCheck: boolean;
+  canPerformSearch: boolean;
+  consumeFoodCheck: () => void;
+  consumeSearchQuery: () => void;
 
   completeOnboarding: (petInput: NewPetInput) => PetProfile;
   resetOnboarding: () => Promise<void>;
@@ -113,10 +139,12 @@ interface AppContextValue {
   deletePet: (id: string) => boolean;
   setActivePet: (id: string) => void;
 
+  saveAiFood: (food: HumanFoodItem) => void;
   recordHumanFoodCheck: (
     food: HumanFoodItem,
     pet?: PetProfile,
-    source?: 'LOCAL REFERENCE' | 'QUICK CHECK'
+    source?: 'LOCAL REFERENCE' | 'QUICK CHECK' | 'AI ANALYSIS',
+    photoUri?: string
   ) => CheckHistoryItem;
   recordPetIngredientCheck: (
     ingredient: PetIngredientItem,
@@ -137,6 +165,7 @@ interface AppContextValue {
 
   setDefaultWeightUnit: (unit: WeightUnit) => void;
   setDefaultScanMode: (mode: 'human' | 'label') => void;
+  setLanguage: (lang: LanguageCode) => void;
   activatePro: (plan: ProPlan, simulated: boolean) => void;
   restoreProStatus: () => Promise<{
     restored: boolean;
@@ -145,17 +174,19 @@ interface AppContextValue {
   }>;
 }
 
-const AppContext = createContext<AppContextValue | undefined>(undefined);
+const AppContext = React.createContext<AppContextValue | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
-  const [state, setState] = useState<PersistedState>(INITIAL_PERSISTED);
-  const [hydrated, setHydrated] = useState(false);
-  const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [state, setState] = React.useState<PersistedState>(INITIAL_PERSISTED);
+  const [hydrated, setHydrated] = React.useState(false);
+  const saveTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
 
   // Hydrate persisted state from AsyncStorage once on boot.
-  useEffect(() => {
+  React.useEffect(() => {
     let mounted = true;
     (async () => {
       try {
@@ -167,6 +198,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             pets: Array.isArray(parsed.pets) ? parsed.pets : [],
             activePetId: parsed.activePetId ?? null,
             history: Array.isArray(parsed.history) ? parsed.history : [],
+            aiFoods: Array.isArray(parsed.aiFoods) ? parsed.aiFoods : [],
             favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
             isPro: Boolean(parsed.isPro),
             proPlan: parsed.proPlan ?? null,
@@ -174,10 +206,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
             defaultWeightUnit: parsed.defaultWeightUnit === 'kg' ? 'kg' : 'lbs',
             defaultScanMode:
               parsed.defaultScanMode === 'label' ? 'label' : 'human',
+            language: isSupportedLanguage(parsed.language)
+              ? parsed.language
+              : detectDeviceLanguage(),
+            foodChecksUsed:
+              typeof parsed.foodChecksUsed === 'number' &&
+              parsed.foodChecksUsed >= 0
+                ? parsed.foodChecksUsed
+                : 0,
+            searchQueriesUsed:
+              typeof parsed.searchQueriesUsed === 'number' &&
+              parsed.searchQueriesUsed >= 0
+                ? parsed.searchQueriesUsed
+                : 0,
           });
         }
       } catch {
-        // Keep clean defaults if storage cannot be parsed.
+        // Keep defaults on parse errors.
       } finally {
         if (mounted) setHydrated(true);
       }
@@ -188,8 +233,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, []);
 
-  // Safely initialize RevenueCat when public keys are configured.
-  useEffect(() => {
+  // Keep RevenueCat customer info synced on iOS/Android when configured.
+  React.useEffect(() => {
     if (!hydrated || !isLiveRevenueCatAvailable()) return;
     if (!initRevenueCat()) return;
 
@@ -227,8 +272,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, [hydrated]);
 
-  // Persist updates to AsyncStorage smoothly.
-  useEffect(() => {
+  // Persist updates smoothly.
+  React.useEffect(() => {
     if (!hydrated) return;
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     saveTimeoutRef.current = setTimeout(() => {
@@ -248,24 +293,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     );
   }, [state.pets, state.activePetId]);
 
+  const remainingFoodChecks = state.isPro
+    ? Number.POSITIVE_INFINITY
+    : Math.max(0, FREE_FOOD_CHECK_LIMIT - state.foodChecksUsed);
+  const remainingSearches = state.isPro
+    ? Number.POSITIVE_INFINITY
+    : Math.max(0, FREE_SEARCH_LIMIT - state.searchQueriesUsed);
+
+  const consumeFoodCheck = useCallback(() => {
+    setState((prev) =>
+      prev.isPro
+        ? prev
+        : { ...prev, foodChecksUsed: prev.foodChecksUsed + 1 }
+    );
+  }, []);
+
+  const consumeSearchQuery = useCallback(() => {
+    setState((prev) =>
+      prev.isPro
+        ? prev
+        : { ...prev, searchQueriesUsed: prev.searchQueriesUsed + 1 }
+    );
+  }, []);
+
+  // Starts with an EMPTY Recent Checks history on first launch (no pre-populated item).
   const completeOnboarding = useCallback((petInput: NewPetInput): PetProfile => {
     const newPet: PetProfile = {
       ...petInput,
       id: `pet_${Date.now()}`,
       createdAt: Date.now(),
-    };
-    const starterCheck: CheckHistoryItem = {
-      id: `chk_welcome_${Date.now()}`,
-      kind: 'human_food',
-      itemId: 'chocolate',
-      title: 'Chocolate (Dark / Milk)',
-      subtitle: 'Human Food',
-      emoji: '🍫',
-      verdict: 'avoid',
-      petId: newPet.id,
-      petName: newPet.name,
-      checkedAt: Date.now(),
-      source: 'LOCAL REFERENCE',
     };
 
     setState((prev) => ({
@@ -274,7 +330,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       pets: [newPet],
       activePetId: newPet.id,
       defaultWeightUnit: newPet.weightUnit,
-      history: prev.history.length > 0 ? prev.history : [starterCheck],
+      history: [],
     }));
     return newPet;
   }, []);
@@ -282,7 +338,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
   const resetOnboarding = useCallback(async () => {
     await cancelTrialReminderNotifications();
     await AsyncStorage.removeItem(STORAGE_KEY).catch(() => undefined);
-    setState(INITIAL_PERSISTED);
+    setState({
+      ...INITIAL_PERSISTED,
+      language: detectDeviceLanguage(),
+    });
   }, []);
 
   const addPet = useCallback(
@@ -330,11 +389,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     setState((prev) => ({ ...prev, activePetId: id }));
   }, []);
 
+  const saveAiFood = useCallback((food: HumanFoodItem) => {
+    setState((prev) => ({
+      ...prev,
+      aiFoods: [food, ...prev.aiFoods.filter((f) => f.id !== food.id)].slice(
+        0,
+        60
+      ),
+    }));
+  }, []);
+
   const recordHumanFoodCheck = useCallback(
     (
       food: HumanFoodItem,
       pet?: PetProfile,
-      source: 'LOCAL REFERENCE' | 'QUICK CHECK' = 'LOCAL REFERENCE'
+      source:
+        | 'LOCAL REFERENCE'
+        | 'QUICK CHECK'
+        | 'AI ANALYSIS' = 'LOCAL REFERENCE',
+      photoUri?: string
     ): CheckHistoryItem => {
       const targetPet = pet ?? activePet;
       const rule = buildPersonalizedFoodRule(food, targetPet);
@@ -343,13 +416,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
         kind: 'human_food',
         itemId: food.id,
         title: food.name,
-        subtitle: 'Human Food',
+        subtitle:
+          source === 'AI ANALYSIS' ? 'AI Analysis' : 'Human Food',
         emoji: food.emoji,
         verdict: rule.verdict,
         petId: targetPet.id,
         petName: targetPet.name,
         checkedAt: Date.now(),
+        photoUri,
         source,
+        aiFood: food.id.startsWith('ai_') ? food : undefined,
       };
       setState((prev) => {
         const deduped = prev.history.filter(
@@ -474,6 +550,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
     setState((prev) => ({ ...prev, defaultScanMode: mode }));
   }, []);
 
+  const setLanguage = useCallback((lang: LanguageCode) => {
+    setState((prev) => ({ ...prev, language: lang }));
+  }, []);
+
   const activatePro = useCallback((plan: ProPlan, simulated: boolean) => {
     setState((prev) => ({
       ...prev,
@@ -513,19 +593,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       };
     }
 
-    if (state.isPro) {
-      return {
-        restored: true,
-        simulated: true,
-        message: 'ChewCheck Pro is already active in simulated test mode.',
-      };
+    if (Platform.OS === 'web' || !isLiveRevenueCatAvailable()) {
+      if (state.isPro) {
+        return {
+          restored: true,
+          simulated: true,
+          message: 'ChewCheck Pro is already active in test mode.',
+        };
+      }
     }
 
     return {
       restored: false,
       simulated: true,
       message:
-        'Simulated mode: no prior test purchase found. Use "Start Free Trial / Continue" to activate a test plan.',
+        'No prior subscription found. Tap Start 3-Day Free Trial to test Pro.',
     };
   }, [state.isPro]);
 
@@ -536,18 +618,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       pets: state.pets,
       activePet,
       history: state.history,
+      aiFoods: state.aiFoods,
       favorites: state.favorites,
       isPro: state.isPro,
       proPlan: state.proPlan,
       isSimulatedPro: state.isSimulatedPro,
       defaultWeightUnit: state.defaultWeightUnit,
       defaultScanMode: state.defaultScanMode,
+      language: state.language,
+      foodChecksUsed: state.foodChecksUsed,
+      searchQueriesUsed: state.searchQueriesUsed,
+      remainingFoodChecks,
+      remainingSearches,
+      canPerformFoodCheck: state.isPro || remainingFoodChecks > 0,
+      canPerformSearch: state.isPro || remainingSearches > 0,
+      consumeFoodCheck,
+      consumeSearchQuery,
       completeOnboarding,
       resetOnboarding,
       addPet,
       updatePet,
       deletePet,
       setActivePet,
+      saveAiFood,
       recordHumanFoodCheck,
       recordPetIngredientCheck,
       recordLabelCheck,
@@ -557,6 +650,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       toggleFavorite,
       setDefaultWeightUnit,
       setDefaultScanMode,
+      setLanguage,
       activatePro,
       restoreProStatus,
     }),
@@ -564,12 +658,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       hydrated,
       state,
       activePet,
+      remainingFoodChecks,
+      remainingSearches,
+      consumeFoodCheck,
+      consumeSearchQuery,
       completeOnboarding,
       resetOnboarding,
       addPet,
       updatePet,
       deletePet,
       setActivePet,
+      saveAiFood,
       recordHumanFoodCheck,
       recordPetIngredientCheck,
       recordLabelCheck,
@@ -579,6 +678,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
       toggleFavorite,
       setDefaultWeightUnit,
       setDefaultScanMode,
+      setLanguage,
       activatePro,
       restoreProStatus,
     ]
@@ -588,7 +688,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({
 };
 
 export function useApp(): AppContextValue {
-  const ctx = useContext(AppContext);
+  const ctx = React.useContext(AppContext);
   if (!ctx) throw new Error('useApp must be used inside AppProvider');
   return ctx;
+}
+
+export function useI18n() {
+  const { language, setLanguage } = useApp();
+  const strings = useMemo<Translations>(() => getTranslations(language), [language]);
+  const langMeta = useMemo(() => getLanguageMeta(language), [language]);
+  const t = useCallback(
+    (key: keyof Translations, vars?: Record<string, string | number>) => {
+      const raw = strings[key] ?? String(key);
+      return vars ? formatTemplate(raw, vars) : raw;
+    },
+    [strings]
+  );
+  return { language, setLanguage, langMeta, strings, t };
 }

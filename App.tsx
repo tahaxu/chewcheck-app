@@ -6,12 +6,20 @@ import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { AppProvider, useApp } from './src/context/AppContext';
 import { AppNavigator } from './src/navigation/AppNavigator';
+import { initRevenueCat } from './src/services/purchasesService';
 import { COLORS } from './src/theme/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
+// Initialize RevenueCat immediately at app startup using process.env.EXPO_PUBLIC_RC_IOS_KEY (never hardcoded).
+initRevenueCat();
+
 const AppShell: React.FC = () => {
   const { hydrated } = useApp();
+
+  useEffect(() => {
+    initRevenueCat();
+  }, []);
 
   useEffect(() => {
     if (hydrated) {

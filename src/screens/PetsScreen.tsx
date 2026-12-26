@@ -13,7 +13,7 @@ import { CompositeScreenProps } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
-import { useApp } from '../context/AppContext';
+import { useApp, useI18n } from '../context/AppContext';
 import { PetProfileModal } from '../components/PetProfileModal';
 import {
   PetProfile,
@@ -46,6 +46,7 @@ export const PetsScreen: React.FC<Props> = ({ navigation }) => {
     updatePet,
     deletePet,
   } = useApp();
+  const { t } = useI18n();
 
   const displayPets = pets.length > 0 ? pets : [activePet];
 
@@ -73,24 +74,17 @@ export const PetsScreen: React.FC<Props> = ({ navigation }) => {
 
   const handleDelete = (petId: string, petName: string) => {
     if (pets.length <= 1) {
-      Alert.alert(
-        'Cannot Delete Pet',
-        'ChewCheck needs at least one active pet profile to tailor safety rules.'
-      );
+      Alert.alert(t('cannotDeleteTitle'), t('cannotDeleteBody'));
       return;
     }
-    Alert.alert(
-      `Remove ${petName}?`,
-      'This deletes the saved profile from this device.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Remove',
-          style: 'destructive',
-          onPress: () => deletePet(petId),
-        },
-      ]
-    );
+    Alert.alert(`${t('delete')} ${petName}?`, '', [
+      { text: t('cancel'), style: 'cancel' },
+      {
+        text: t('delete'),
+        style: 'destructive',
+        onPress: () => deletePet(petId),
+      },
+    ]);
   };
 
   return (
@@ -100,17 +94,15 @@ export const PetsScreen: React.FC<Props> = ({ navigation }) => {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
-          <Text style={styles.title}>My Pets</Text>
+          <Text style={styles.title}>{t('myPetsTitle')}</Text>
           <Pressable
             onPress={handleOpenAdd}
             style={({ pressed }) => [
               styles.addPill,
               pressed && { opacity: 0.88 },
             ]}
-            accessibilityRole="button"
-            accessibilityLabel="Add Pet"
           >
-            <Text style={styles.addPillText}>+ Add Pet</Text>
+            <Text style={styles.addPillText}>{t('addPet')}</Text>
           </Pressable>
         </View>
 
@@ -142,15 +134,13 @@ export const PetsScreen: React.FC<Props> = ({ navigation }) => {
                     </Text>
                     <Text style={styles.allergiesMeta}>
                       {allergyCount === 0
-                        ? 'No allergies tracked'
-                        : `${allergyCount} ${
-                            allergyCount === 1 ? 'allergy' : 'allergies'
-                          } tracked`}
+                        ? t('noAllergiesTracked')
+                        : t('allergiesTracked', { count: allergyCount })}
                     </Text>
                   </View>
                   {isActive && (
                     <View style={styles.activeBadge}>
-                      <Text style={styles.activeBadgeText}>Active</Text>
+                      <Text style={styles.activeBadgeText}>{t('active')}</Text>
                     </View>
                   )}
                 </View>
@@ -162,10 +152,8 @@ export const PetsScreen: React.FC<Props> = ({ navigation }) => {
                       styles.editBtn,
                       pressed && { opacity: 0.82 },
                     ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Edit ${pet.name}`}
                   >
-                    <Text style={styles.editBtnText}>Edit</Text>
+                    <Text style={styles.editBtnText}>{t('edit')}</Text>
                   </Pressable>
                   <Pressable
                     onPress={() => handleDelete(pet.id, pet.name)}
@@ -173,8 +161,6 @@ export const PetsScreen: React.FC<Props> = ({ navigation }) => {
                       styles.deleteSquare,
                       pressed && { opacity: 0.8 },
                     ]}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Delete ${pet.name}`}
                   >
                     <Ionicons
                       name="trash-outline"

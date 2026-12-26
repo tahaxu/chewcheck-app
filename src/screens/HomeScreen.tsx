@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,10 +13,13 @@ import { CompositeScreenProps } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
-import { formatRelativeTime, useApp } from '../context/AppContext';
+import { formatRelativeTime, useApp, useI18n } from '../context/AppContext';
 import { QUICK_CHECK_IDS, getHumanFoodById } from '../data/foods';
 import { PetSwitcherModal } from '../components/PetSwitcherModal';
-import { getSpeciesEmoji } from '../types/chewcheck';
+import {
+  FREE_FOOD_CHECK_LIMIT,
+  getSpeciesEmoji,
+} from '../types/chewcheck';
 import { COLORS, RADII, SHADOWS, VERDICT_META } from '../theme/theme';
 
 type Props = CompositeScreenProps<
@@ -29,9 +33,13 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     activePet,
     history,
     isPro,
+    remainingFoodChecks,
+    canPerformFoodCheck,
+    consumeFoodCheck,
     setActivePet,
     recordHumanFoodCheck,
   } = useApp();
+  const { t } = useI18n();
 
   const [switcherOpen, setSwitcherOpen] = useState(false);
 
@@ -46,8 +54,23 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   const recentChecks = useMemo(() => history.slice(0, 5), [history]);
 
   const handleQuickCheck = (foodId: string) => {
+    if (!isPro && !canPerformFoodCheck) {
+      Alert.alert(
+        t('limitFoodReachedTitle'),
+        t('limitFoodReachedBody'),
+        [
+          { text: t('cancel'), style: 'cancel' },
+          {
+            text: t('upgradeToPro'),
+            onPress: () => navigation.navigate('Paywall'),
+          },
+        ]
+      );
+      return;
+    }
     const food = getHumanFoodById(foodId);
     if (!food) return;
+    consumeFoodCheck();
     recordHumanFoodCheck(food, activePet, 'QUICK CHECK');
     navigation.navigate('HumanFoodResult', {
       itemType: 'human_food',
@@ -64,6 +87,12 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     navigation.navigate('OnboardingPetSpecies', { mode: 'add' });
   };
 
+  const verdictLabel = (v: 'safe' | 'caution' | 'avoid') => {
+    if (v === 'avoid') return t('verdictAvoid');
+    if (v === 'caution') return t('verdictCaution');
+    return t('verdictSafe');
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView
@@ -78,8 +107,6 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
               styles.petPill,
               pressed && { opacity: 0.85 },
             ]}
-            accessibilityRole="button"
-            accessibilityLabel={`Active pet ${activePet.name}`}
           >
             <Text style={styles.petPillEmoji}>
               {getSpeciesEmoji(activePet.species)}
@@ -94,36 +121,46 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
             />
           </Pressable>
 
-          <Pressable
-            onPress={() => navigation.navigate('Settings')}
-            style={({ pressed }) => [
-              styles.settingsBtn,
-              pressed && { opacity: 0.8 },
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Open settings"
-          >
-            <Ionicons
-              name="settings-outline"
-              size={20}
-              color={COLORS.textSecondary}
-            />
-          </Pressable>
+          <View style={styles.topRightRow}>
+            {!isPro && (
+              <Pressable
+                onPress={() => navigation.navigate('Paywall')}
+                style={styles.quotaPill}
+              >
+                <Ionicons name="sparkles" size={12} color={COLORS.primaryDark} />
+                <Text style={styles.quotaText}>
+                  {remainingFoodChecks}/{FREE_FOOD_CHECK_LIMIT}
+                </Text>
+              </Pressable>
+            )}
+            <Pressable
+              onPress={() => navigation.navigate('Settings')}
+              style={({ pressed }) => [
+                styles.settingsBtn,
+                pressed && { opacity: 0.8 },
+              ]}
+              accessibilityLabel={t('settingsTitle')}
+            >
+              <Ionicons
+                name="settings-outline"
+                size={20}
+                color={COLORS.textSecondary}
+              />
+            </Pressable>
+          </View>
         </View>
 
-        {/* Search Trigger Pill */}
+        {/* Search Bar Trigger */}
         <Pressable
           onPress={() => navigation.navigate('Search')}
           style={({ pressed }) => [
             styles.searchBar,
             pressed && { backgroundColor: COLORS.surfaceSubtle },
           ]}
-          accessibilityRole="search"
-          accessibilityLabel={`Search foods for ${activePet.name}`}
         >
           <Ionicons name="search-outline" size={20} color={COLORS.textMuted} />
           <Text style={styles.searchPlaceholder} numberOfLines={1}>
-            Can {activePet.name} eat...? (e.g., grapes, cheese)
+            {t('searchBarPlaceholder', { name: activePet.name })}
           </Text>
         </Pressable>
 
@@ -136,14 +173,12 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
               styles.actionCardTeal,
               pressed && { opacity: 0.92, transform: [{ scale: 0.985 }] },
             ]}
-            accessibilityRole="button"
-            accessibilityLabel="Check Human Food"
           >
             <View style={[styles.actionIconBox, styles.iconTeal]}>
               <Text style={styles.actionEmoji}>🥑</Text>
             </View>
-            <Text style={styles.actionTitle}>Check Human{'\n'}Food</Text>
-            <Text style={styles.actionSubTeal}>Photo or quick check</Text>
+            <Text style={styles.actionTitle}>{t('checkHumanFood')}</Text>
+            <Text style={styles.actionSubTeal}>{t('photoOrQuickCheck')}</Text>
           </Pressable>
 
           <Pressable
@@ -153,19 +188,17 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
               styles.actionCardDark,
               pressed && { opacity: 0.92, transform: [{ scale: 0.985 }] },
             ]}
-            accessibilityRole="button"
-            accessibilityLabel="Scan Food Label"
           >
             <View style={[styles.actionIconBox, styles.iconDark]}>
               <Text style={styles.actionEmoji}>🏷️</Text>
             </View>
-            <Text style={styles.actionTitle}>Scan Food Label</Text>
-            <Text style={styles.actionSubDark}>Score &amp; allergen alert</Text>
+            <Text style={styles.actionTitle}>{t('scanFoodLabel')}</Text>
+            <Text style={styles.actionSubDark}>{t('scoreAndAllergenAlert')}</Text>
           </Pressable>
         </View>
 
         {/* Quick Checks */}
-        <Text style={styles.sectionLabel}>QUICK CHECKS</Text>
+        <Text style={styles.sectionLabel}>{t('quickChecks')}</Text>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -186,15 +219,13 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
           ))}
         </ScrollView>
 
-        {/* Emergency Vet Banner */}
+        {/* Emergency Banner */}
         <Pressable
           onPress={() => navigation.navigate('EmergencyInfo')}
           style={({ pressed }) => [
             styles.emergencyCard,
             pressed && { opacity: 0.88 },
           ]}
-          accessibilityRole="button"
-          accessibilityLabel="Emergency Vet Info"
         >
           <Ionicons
             name="warning-outline"
@@ -202,32 +233,23 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
             color={COLORS.avoidText}
           />
           <View style={styles.emergencyBody}>
-            <Text style={styles.emergencyTitle}>
-              Think your pet ate something toxic?
-            </Text>
-            <Text style={styles.emergencySub}>
-              Tap for Emergency Vet Info
-            </Text>
+            <Text style={styles.emergencyTitle}>{t('toxicBannerTitle')}</Text>
+            <Text style={styles.emergencySub}>{t('toxicBannerSub')}</Text>
           </View>
           <Ionicons name="arrow-forward" size={18} color={COLORS.avoidText} />
         </Pressable>
 
         {/* Recent Checks */}
         <View style={styles.recentHeader}>
-          <Text style={styles.sectionLabelInline}>RECENT CHECKS</Text>
-          <Pressable
-            onPress={() => navigation.navigate('History')}
-            accessibilityRole="button"
-          >
-            <Text style={styles.seeAll}>See All</Text>
+          <Text style={styles.sectionLabelInline}>{t('recentChecks')}</Text>
+          <Pressable onPress={() => navigation.navigate('History')}>
+            <Text style={styles.seeAll}>{t('seeAll')}</Text>
           </Pressable>
         </View>
 
         {recentChecks.length === 0 ? (
           <View style={styles.emptyCard}>
-            <Text style={styles.emptyText}>
-              No checks yet. Tap a Quick Check or scan a food label above!
-            </Text>
+            <Text style={styles.emptyText}>{t('emptyRecent')}</Text>
           </View>
         ) : (
           <View style={styles.recentList}>
@@ -249,9 +271,13 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                             : 'human_food',
                         itemId: item.itemId,
                         source:
-                          item.source === 'QUICK CHECK'
+                          item.source === 'AI ANALYSIS'
+                            ? 'AI ANALYSIS'
+                            : item.source === 'QUICK CHECK'
                             ? 'QUICK CHECK'
                             : 'LOCAL REFERENCE',
+                        photoUri: item.photoUri,
+                        aiFood: item.aiFood,
                       });
                     }
                   }}
@@ -273,11 +299,13 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                       {item.subtitle} • {formatRelativeTime(item.checkedAt)}
                     </Text>
                   </View>
-                  <View style={[styles.verdictPill, { backgroundColor: meta.bg }]}>
+                  <View
+                    style={[styles.verdictPill, { backgroundColor: meta.bg }]}
+                  >
                     <Text style={[styles.verdictText, { color: meta.text }]}>
                       {item.kind === 'pet_label' && item.score !== undefined
                         ? `${item.score}/100`
-                        : meta.badge}
+                        : verdictLabel(item.verdict)}
                     </Text>
                   </View>
                 </Pressable>
@@ -300,10 +328,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-  },
+  safe: { flex: 1, backgroundColor: COLORS.bg },
   scrollContent: {
     paddingHorizontal: 20,
     paddingTop: 10,
@@ -315,6 +340,19 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 16,
   },
+  topRightRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  quotaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 1,
+    borderColor: COLORS.primaryRing,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  quotaText: { fontSize: 12, fontWeight: '800', color: COLORS.primaryDark },
   petPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -325,17 +363,11 @@ const styles = StyleSheet.create({
     borderRadius: RADII.pill,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    maxWidth: '72%',
+    maxWidth: '62%',
     ...SHADOWS.soft,
   },
-  petPillEmoji: {
-    fontSize: 17,
-  },
-  petPillName: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: COLORS.text,
-  },
+  petPillEmoji: { fontSize: 17 },
+  petPillName: { fontSize: 15, fontWeight: '700', color: COLORS.text },
   settingsBtn: {
     width: 40,
     height: 40,
@@ -360,16 +392,8 @@ const styles = StyleSheet.create({
     marginBottom: 18,
     ...SHADOWS.soft,
   },
-  searchPlaceholder: {
-    flex: 1,
-    fontSize: 15,
-    color: COLORS.textSecondary,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 24,
-  },
+  searchPlaceholder: { flex: 1, fontSize: 15, color: COLORS.textSecondary },
+  actionRow: { flexDirection: 'row', gap: 12, marginBottom: 24 },
   actionCard: {
     flex: 1,
     borderRadius: RADII.hero,
@@ -378,12 +402,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     ...SHADOWS.card,
   },
-  actionCardTeal: {
-    backgroundColor: COLORS.primary,
-  },
-  actionCardDark: {
-    backgroundColor: COLORS.dark,
-  },
+  actionCardTeal: { backgroundColor: COLORS.primary },
+  actionCardDark: { backgroundColor: COLORS.dark },
   actionIconBox: {
     width: 42,
     height: 42,
@@ -392,15 +412,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 14,
   },
-  iconTeal: {
-    backgroundColor: 'rgba(255,255,255,0.18)',
-  },
-  iconDark: {
-    backgroundColor: 'rgba(255,255,255,0.12)',
-  },
-  actionEmoji: {
-    fontSize: 22,
-  },
+  iconTeal: { backgroundColor: 'rgba(255,255,255,0.18)' },
+  iconDark: { backgroundColor: 'rgba(255,255,255,0.12)' },
+  actionEmoji: { fontSize: 22 },
   actionTitle: {
     fontSize: 17.5,
     lineHeight: 22,
@@ -425,11 +439,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.7,
     marginBottom: 10,
   },
-  quickRow: {
-    gap: 9,
-    paddingRight: 16,
-    marginBottom: 20,
-  },
+  quickRow: { gap: 9, paddingRight: 16, marginBottom: 20 },
   quickChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -442,14 +452,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     ...SHADOWS.soft,
   },
-  quickEmoji: {
-    fontSize: 15,
-  },
-  quickText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: COLORS.text,
-  },
+  quickEmoji: { fontSize: 15 },
+  quickText: { fontSize: 14, fontWeight: '600', color: COLORS.text },
   emergencyCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -462,19 +466,9 @@ const styles = StyleSheet.create({
     paddingVertical: 15,
     marginBottom: 24,
   },
-  emergencyBody: {
-    flex: 1,
-  },
-  emergencyTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.avoidText,
-  },
-  emergencySub: {
-    fontSize: 12.5,
-    color: '#B91C1C',
-    marginTop: 2,
-  },
+  emergencyBody: { flex: 1 },
+  emergencyTitle: { fontSize: 14, fontWeight: '700', color: COLORS.avoidText },
+  emergencySub: { fontSize: 12.5, color: '#B91C1C', marginTop: 2 },
   recentHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -487,14 +481,8 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     letterSpacing: 0.7,
   },
-  seeAll: {
-    fontSize: 13.5,
-    fontWeight: '700',
-    color: COLORS.primary,
-  },
-  recentList: {
-    gap: 10,
-  },
+  seeAll: { fontSize: 13.5, fontWeight: '700', color: COLORS.primary },
+  recentList: { gap: 10 },
   recentCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -514,42 +502,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  recentEmoji: {
-    fontSize: 20,
-  },
-  recentBody: {
-    flex: 1,
-  },
-  recentTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: COLORS.text,
-  },
-  recentMeta: {
-    fontSize: 12.5,
-    color: COLORS.textSecondary,
-    marginTop: 2,
-  },
+  recentEmoji: { fontSize: 20 },
+  recentBody: { flex: 1 },
+  recentTitle: { fontSize: 15, fontWeight: '700', color: COLORS.text },
+  recentMeta: { fontSize: 12.5, color: COLORS.textSecondary, marginTop: 2 },
   verdictPill: {
     borderRadius: RADII.pill,
     paddingHorizontal: 11,
     paddingVertical: 5,
   },
-  verdictText: {
-    fontSize: 11.5,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-  },
+  verdictText: { fontSize: 11.5, fontWeight: '800', letterSpacing: 0.3 },
   emptyCard: {
     backgroundColor: COLORS.white,
     borderWidth: 1,
     borderColor: COLORS.border,
     borderRadius: RADII.card,
-    padding: 18,
+    padding: 20,
     alignItems: 'center',
   },
   emptyText: {
     fontSize: 14,
+    lineHeight: 20,
     color: COLORS.textSecondary,
     textAlign: 'center',
   },

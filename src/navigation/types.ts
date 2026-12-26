@@ -37,8 +37,10 @@ export type RootStackParamList = {
   HumanFoodResult: {
     itemType: 'human_food' | 'pet_ingredient';
     itemId: string;
-    source?: 'LOCAL REFERENCE' | 'QUICK CHECK';
+    source?: 'LOCAL REFERENCE' | 'QUICK CHECK' | 'AI ANALYSIS';
     overrideSpecies?: PetSpecies;
+    photoUri?: string;
+    aiFood?: import('../types/chewcheck').HumanFoodItem;
   };
   LabelResult: { result: LabelAnalysisResult };
   EmergencyInfo: { foodName?: string } | undefined;

@@ -14,7 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { PurchasesPackage } from 'react-native-purchases';
 import { RootStackParamList } from '../navigation/types';
-import { useApp } from '../context/AppContext';
+import { useApp, useI18n } from '../context/AppContext';
 import {
   ANNUAL_PRICE_FALLBACK,
   PRIVACY_POLICY_URL,
@@ -34,27 +34,9 @@ import { COLORS, RADII, SHADOWS } from '../theme/theme';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Paywall'>;
 
-const BENEFITS = [
-  {
-    title: 'Unlimited food checks',
-    desc: 'Instant human food safety answers',
-  },
-  {
-    title: 'Label allergen alerts',
-    desc: 'Scan & score pet food ingredients 0–100',
-  },
-  {
-    title: 'Multi-pet profiles',
-    desc: 'Track dogs & cats with custom allergies',
-  },
-  {
-    title: 'Offline danger library',
-    desc: 'Works without Wi-Fi or account login',
-  },
-];
-
 export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
   const { activePet, activatePro, restoreProStatus } = useApp();
+  const { t } = useI18n();
   const fromOnboarding = route.params?.fromOnboarding ?? false;
 
   const [selectedPlan, setSelectedPlan] = useState<ProPlan>('yearly');
@@ -62,6 +44,13 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
   const [busy, setBusy] = useState(false);
 
   const liveRC = isLiveRevenueCatAvailable();
+
+  const BENEFITS = [
+    { title: t('benefit1Title'), desc: t('benefit1Desc') },
+    { title: t('benefit2Title'), desc: t('benefit2Desc') },
+    { title: t('benefit3Title'), desc: t('benefit3Desc') },
+    { title: t('benefit4Title'), desc: t('benefit4Desc') },
+  ];
 
   useEffect(() => {
     if (!liveRC) return;
@@ -106,7 +95,7 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
         const result = await purchasePackageSafe(targetPkg);
         if (!result.ok) {
           if (!result.cancelled) {
-            Alert.alert('Purchase Unsuccessful', result.error);
+            Alert.alert(t('errorTitle'), result.error);
           }
           return;
         }
@@ -116,27 +105,26 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
             scheduleAnnualTrialReminder(activePet.name).catch(() => undefined);
           }
           Alert.alert(
-            'Welcome to ChewCheck Pro',
+            t('proActiveTitle'),
             result.plan === 'yearly'
-              ? `Your 3-day free trial is active. After the trial, you will be billed ${yearlyPrice}/year unless canceled.`
-              : `Your weekly plan (${weeklyPrice}/week) is now active.`,
-            [{ text: 'Continue', onPress: closePaywall }]
+              ? t('billingYearly', { price: yearlyPrice })
+              : t('billingWeekly', { price: weeklyPrice }),
+            [{ text: t('ok'), onPress: closePaywall }]
           );
         }
         return;
       }
 
-      // Simulated test mode when no live RevenueCat SDK key is provided.
       activatePro(selectedPlan, true);
       if (selectedPlan === 'yearly') {
         scheduleAnnualTrialReminder(activePet.name).catch(() => undefined);
       }
       Alert.alert(
-        'Test Plan Activated',
+        t('proActiveTitle'),
         selectedPlan === 'yearly'
-          ? `Simulated ChewCheck Pro (3-day free trial, then ${yearlyPrice}/year) is active. A Day 2 reminder notification is scheduled if notifications are enabled.`
-          : `Simulated ChewCheck Pro (${weeklyPrice}/week) is now active.`,
-        [{ text: 'Continue', onPress: closePaywall }]
+          ? t('billingYearly', { price: yearlyPrice })
+          : t('billingWeekly', { price: weeklyPrice }),
+        [{ text: t('ok'), onPress: closePaywall }]
       );
     } finally {
       setBusy(false);
@@ -149,9 +137,9 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
     try {
       const result = await restoreProStatus();
       Alert.alert(
-        result.restored ? 'Purchases Restored' : 'Restore Purchases',
+        t('restorePurchases'),
         result.message,
-        result.restored ? [{ text: 'Continue', onPress: closePaywall }] : undefined
+        result.restored ? [{ text: t('ok'), onPress: closePaywall }] : undefined
       );
     } finally {
       setBusy(false);
@@ -181,7 +169,7 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
             pressed && { opacity: 0.75 },
           ]}
           accessibilityRole="button"
-          accessibilityLabel="Close paywall"
+          accessibilityLabel={t('close')}
         >
           <Ionicons name="close" size={20} color={COLORS.textSecondary} />
         </Pressable>
@@ -192,16 +180,14 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.badgePill}>
-          <Text style={styles.badgeText}>✨ CHEWCHECK PRO</Text>
+          <Text style={styles.badgeText}>{t('proBadge')}</Text>
         </View>
 
         <Text style={styles.title}>
-          Keep {activePet.name} safe at every meal
+          {t('paywallTitle', { name: activePet.name })}
         </Text>
         <Text style={styles.subtitle}>
-          {liveRC && packages.length > 0
-            ? `3-day free trial on Yearly • then ${yearlyPrice}/year`
-            : `3-day free trial on Yearly • ${yearlyPrice}/year after trial`}
+          {t('paywallSubtitle', { price: yearlyPrice })}
         </Text>
 
         <View style={styles.benefits}>
@@ -218,7 +204,6 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
           ))}
         </View>
 
-        {/* Pricing Cards — Annual full billed price ($49.99/year) is the most prominent figure */}
         <View style={styles.plansRow}>
           <Pressable
             onPress={() => setSelectedPlan('weekly')}
@@ -226,12 +211,10 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
               styles.planCard,
               selectedPlan === 'weekly' && styles.planCardActive,
             ]}
-            accessibilityRole="button"
-            accessibilityState={{ selected: selectedPlan === 'weekly' }}
           >
-            <Text style={styles.planName}>Weekly</Text>
+            <Text style={styles.planName}>{t('weeklyPlan')}</Text>
             <Text style={styles.planPriceWeekly}>{weeklyPrice}</Text>
-            <Text style={styles.planSub}>per week</Text>
+            <Text style={styles.planSub}>{t('perWeek')}</Text>
           </Pressable>
 
           <Pressable
@@ -240,11 +223,9 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
               styles.planCardYearly,
               selectedPlan === 'yearly' && styles.planCardActive,
             ]}
-            accessibilityRole="button"
-            accessibilityState={{ selected: selectedPlan === 'yearly' }}
           >
             <View style={styles.bestValueBadge}>
-              <Text style={styles.bestValueText}>BEST VALUE</Text>
+              <Text style={styles.bestValueText}>{t('bestValue')}</Text>
             </View>
             <Text
               style={[
@@ -252,20 +233,19 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
                 selectedPlan === 'yearly' && { color: COLORS.primaryDark },
               ]}
             >
-              Yearly
+              {t('yearlyPlan')}
             </Text>
             <Text style={styles.planPriceYearly}>{yearlyPrice}</Text>
-            <Text style={styles.planUnitYearly}>per year</Text>
-            <Text style={styles.planTrialBadge}>3-day free trial</Text>
+            <Text style={styles.planUnitYearly}>{t('perYear')}</Text>
+            <Text style={styles.planTrialBadge}>{t('freeTrialBadge')}</Text>
           </Pressable>
         </View>
 
-        {/* Prominent Apple-compliant billing summary */}
         <View style={styles.billingBox}>
           <Text style={styles.billingText}>
             {selectedPlan === 'yearly'
-              ? `Try free for 3 days, then ${yearlyPrice} billed annually (${yearlyPrice}/year). Auto-renews unless canceled at least 24 hours before the end of the trial or billing period in App Store settings.`
-              : `${weeklyPrice} billed weekly (${weeklyPrice}/week). Auto-renews unless canceled at least 24 hours before the end of the current period in App Store settings.`}
+              ? t('billingYearly', { price: yearlyPrice })
+              : t('billingWeekly', { price: weeklyPrice })}
           </Text>
         </View>
       </ScrollView>
@@ -278,51 +258,39 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
             styles.ctaBtn,
             pressed && !busy && { opacity: 0.92 },
           ]}
-          accessibilityRole="button"
-          accessibilityLabel={
-            selectedPlan === 'yearly'
-              ? `Start 3-Day Free Trial, then ${yearlyPrice} per year`
-              : `Continue for ${weeklyPrice} per week`
-          }
         >
           {busy ? (
             <ActivityIndicator color={COLORS.white} />
           ) : (
             <Text style={styles.ctaText}>
               {selectedPlan === 'yearly'
-                ? 'Start 3-Day Free Trial'
-                : `Continue — ${weeklyPrice}/week`}
+                ? t('startFreeTrial')
+                : t('continueWeekly', { price: weeklyPrice })}
             </Text>
           )}
         </Pressable>
 
         <View style={styles.linksRow}>
           <Pressable onPress={handleRestore} hitSlop={6}>
-            <Text style={styles.footerLink}>Restore Purchases</Text>
+            <Text style={styles.footerLink}>{t('restorePurchases')}</Text>
           </Pressable>
           <Text style={styles.dot}>•</Text>
           <Pressable
             onPress={() =>
-              openExternalUrl(
-                TERMS_OF_USE_URL,
-                `Visit ${TERMS_OF_USE_URL}`
-              )
+              openExternalUrl(TERMS_OF_USE_URL, `Visit ${TERMS_OF_USE_URL}`)
             }
             hitSlop={6}
           >
-            <Text style={styles.footerLink}>Terms (EULA)</Text>
+            <Text style={styles.footerLink}>{t('termsEula')}</Text>
           </Pressable>
           <Text style={styles.dot}>•</Text>
           <Pressable
             onPress={() =>
-              openExternalUrl(
-                PRIVACY_POLICY_URL,
-                `Visit ${PRIVACY_POLICY_URL}`
-              )
+              openExternalUrl(PRIVACY_POLICY_URL, `Visit ${PRIVACY_POLICY_URL}`)
             }
             hitSlop={6}
           >
-            <Text style={styles.footerLink}>Privacy Policy</Text>
+            <Text style={styles.footerLink}>{t('privacyPolicy')}</Text>
           </Pressable>
         </View>
       </View>
@@ -331,16 +299,8 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
 };
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-  },
-  glowWrap: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-  },
+  safe: { flex: 1, backgroundColor: COLORS.bg },
+  glowWrap: { position: 'absolute', top: 0, left: 0, right: 0 },
   topRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -391,10 +351,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 18,
   },
-  benefits: {
-    gap: 9,
-    marginBottom: 20,
-  },
+  benefits: { gap: 9, marginBottom: 20 },
   benefitCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -412,25 +369,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  benefitBody: {
-    flex: 1,
-  },
-  benefitTitle: {
-    fontSize: 14.5,
-    fontWeight: '700',
-    color: COLORS.text,
-  },
-  benefitDesc: {
-    fontSize: 12.5,
-    color: COLORS.textSecondary,
-    marginTop: 1,
-  },
-  plansRow: {
-    flexDirection: 'row',
-    gap: 12,
-    marginTop: 4,
-    alignItems: 'stretch',
-  },
+  benefitBody: { flex: 1 },
+  benefitTitle: { fontSize: 14.5, fontWeight: '700', color: COLORS.text },
+  benefitDesc: { fontSize: 12.5, color: COLORS.textSecondary, marginTop: 1 },
+  plansRow: { flexDirection: 'row', gap: 12, marginTop: 4, alignItems: 'stretch' },
   planCard: {
     flex: 0.9,
     backgroundColor: COLORS.white,
@@ -502,13 +444,9 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     marginBottom: 5,
   },
-  planSub: {
-    fontSize: 12,
-    color: COLORS.textMuted,
-    fontWeight: '500',
-  },
+  planSub: { fontSize: 12, color: COLORS.textMuted, fontWeight: '500' },
   planTrialBadge: {
-    fontSize: 12,
+    fontSize: 11.5,
     color: COLORS.primaryDark,
     fontWeight: '800',
     backgroundColor: COLORS.primarySoft,
@@ -517,22 +455,14 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     overflow: 'hidden',
   },
-  billingBox: {
-    marginTop: 14,
-    paddingHorizontal: 6,
-  },
+  billingBox: { marginTop: 14, paddingHorizontal: 6 },
   billingText: {
     fontSize: 11.5,
     lineHeight: 16.5,
     color: COLORS.textSecondary,
     textAlign: 'center',
   },
-  footer: {
-    paddingHorizontal: 22,
-    paddingTop: 8,
-    paddingBottom: 14,
-    gap: 11,
-  },
+  footer: { paddingHorizontal: 22, paddingTop: 8, paddingBottom: 14, gap: 11 },
   ctaBtn: {
     backgroundColor: COLORS.primary,
     borderRadius: RADII.button,
@@ -541,11 +471,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...SHADOWS.fab,
   },
-  ctaText: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: COLORS.white,
-  },
+  ctaText: { fontSize: 16, fontWeight: '700', color: COLORS.white },
   linksRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -559,8 +485,5 @@ const styles = StyleSheet.create({
     textDecorationLine: 'underline',
     fontWeight: '600',
   },
-  dot: {
-    fontSize: 12,
-    color: COLORS.textMuted,
-  },
+  dot: { fontSize: 12, color: COLORS.textMuted },
 });

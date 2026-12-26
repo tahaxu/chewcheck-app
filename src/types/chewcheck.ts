@@ -92,6 +92,9 @@ export interface LabelAnalysisResult {
   createdAt: number;
 }
 
+export const FREE_FOOD_CHECK_LIMIT = 3;
+export const FREE_SEARCH_LIMIT = 5;
+
 export interface CheckHistoryItem {
   id: string;
   kind: 'human_food' | 'pet_ingredient' | 'pet_label';
@@ -104,8 +107,10 @@ export interface CheckHistoryItem {
   petId: string;
   petName: string;
   checkedAt: number;
-  source?: 'LOCAL REFERENCE' | 'QUICK CHECK' | 'LABEL SCAN';
+  photoUri?: string;
+  source?: 'LOCAL REFERENCE' | 'QUICK CHECK' | 'LABEL SCAN' | 'AI ANALYSIS';
   labelResult?: LabelAnalysisResult;
+  aiFood?: HumanFoodItem;
 }
 
 export const COMMON_ALLERGIES = [

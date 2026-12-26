@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,13 +15,16 @@ import { CompositeScreenProps } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
-import { useApp } from '../context/AppContext';
+import { useApp, useI18n } from '../context/AppContext';
 import { HUMAN_FOODS, buildPersonalizedFoodRule } from '../data/foods';
 import { PET_INGREDIENTS } from '../data/petIngredients';
+import { analyzeFoodTextWithAI } from '../services/geminiService';
 import { PetSwitcherModal } from '../components/PetSwitcherModal';
 import {
   BROWSE_CATEGORIES,
   BrowseCategory,
+  FREE_SEARCH_LIMIT,
+  HumanFoodItem,
   Verdict,
   getSpeciesEmoji,
 } from '../types/chewcheck';
@@ -30,22 +35,7 @@ type Props = CompositeScreenProps<
   NativeStackScreenProps<RootStackParamList>
 >;
 
-type FilterKey =
-  | 'all'
-  | 'human'
-  | 'pet'
-  | 'safe'
-  | 'caution'
-  | 'avoid';
-
-const FILTERS: { key: FilterKey; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'human', label: 'Human Foods' },
-  { key: 'pet', label: 'Pet Ingredients' },
-  { key: 'safe', label: 'Safe' },
-  { key: 'caution', label: 'Caution' },
-  { key: 'avoid', label: 'Avoid' },
-];
+type FilterKey = 'all' | 'human' | 'pet' | 'safe' | 'caution' | 'avoid';
 
 interface UnifiedEntry {
   key: string;
@@ -56,25 +46,74 @@ interface UnifiedEntry {
   category: string;
   keywords: string[];
   verdict: Verdict;
+  aiFood?: HumanFoodItem;
 }
 
 export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
   const {
     pets,
     activePet,
+    aiFoods,
     isPro,
+    remainingSearches,
+    canPerformSearch,
+    consumeSearchQuery,
+    saveAiFood,
     setActivePet,
     recordHumanFoodCheck,
     recordPetIngredientCheck,
   } = useApp();
+  const { language, t } = useI18n();
 
   const [query, setQuery] = useState(route.params?.initialQuery ?? '');
   const [filter, setFilter] = useState<FilterKey>('all');
   const [selectedCategory, setSelectedCategory] =
     useState<BrowseCategory | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [aiSearching, setAiSearching] = useState(false);
+
+  const FILTERS: { key: FilterKey; label: string }[] = [
+    { key: 'all', label: t('filterAll') },
+    { key: 'human', label: t('filterHumanFoods') },
+    { key: 'pet', label: t('filterPetIngredients') },
+    { key: 'safe', label: t('filterSafe') },
+    { key: 'caution', label: t('filterCaution') },
+    { key: 'avoid', label: t('filterAvoid') },
+  ];
+
+  const categoryLabel = (cat: BrowseCategory) => {
+    switch (cat) {
+      case 'Fruits':
+        return t('catFruits');
+      case 'Vegetables':
+        return t('catVegetables');
+      case 'Meat & Fish':
+        return t('catMeatFish');
+      case 'Dairy':
+        return t('catDairy');
+      case 'Nuts & Seeds':
+        return t('catNutsSeeds');
+      case 'Seasonings':
+        return t('catSeasonings');
+    }
+  };
 
   const allEntries = useMemo<UnifiedEntry[]>(() => {
+    const aiEntries: UnifiedEntry[] = aiFoods.map((food) => {
+      const rule = buildPersonalizedFoodRule(food, activePet);
+      return {
+        key: `ai:${food.id}`,
+        itemType: 'human_food',
+        id: food.id,
+        name: food.name,
+        subtitle: `${t('aiAnalysisBadge')} • ${food.category}`,
+        category: food.category,
+        keywords: food.keywords,
+        verdict: rule.verdict,
+        aiFood: food,
+      };
+    });
+
     const humanEntries: UnifiedEntry[] = HUMAN_FOODS.map((food) => {
       const rule = buildPersonalizedFoodRule(food, activePet);
       return {
@@ -100,8 +139,8 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
       verdict: ing.verdict,
     }));
 
-    return [...humanEntries, ...petEntries];
-  }, [activePet]);
+    return [...aiEntries, ...humanEntries, ...petEntries];
+  }, [activePet, aiFoods, t]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -118,7 +157,6 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
         if (item.itemType === 'human_food') {
           if (item.category !== selectedCategory) return false;
         } else {
-          // Allow relevant Dairy/Produce/Protein pet ingredients to match gracefully
           const catMatch =
             (selectedCategory === 'Dairy' && item.category === 'Dairy') ||
             (selectedCategory === 'Meat & Fish' &&
@@ -138,10 +176,79 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
     });
   }, [allEntries, filter, query, selectedCategory]);
 
+  const ensureSearchQuota = (): boolean => {
+    if (isPro || canPerformSearch) return true;
+    Alert.alert(
+      t('limitSearchReachedTitle'),
+      t('limitSearchReachedBody'),
+      [
+        { text: t('cancel'), style: 'cancel' },
+        {
+          text: t('upgradeToPro'),
+          onPress: () => navigation.navigate('Paywall'),
+        },
+      ]
+    );
+    return false;
+  };
+
+  const runAiSearch = async (rawQuery: string) => {
+    const q = rawQuery.trim();
+    if (q.length < 2 || aiSearching) return;
+    if (!ensureSearchQuota()) return;
+
+    setAiSearching(true);
+    try {
+      const res = await analyzeFoodTextWithAI({
+        query: q,
+        pet: activePet,
+        language,
+      });
+      if (!res.ok) {
+        Alert.alert(t('errorTitle'), res.error.message);
+        return;
+      }
+      if (!res.valid) {
+        Alert.alert(t('invalidSearchTitle'), res.reason);
+        return;
+      }
+      consumeSearchQuery();
+      saveAiFood(res.food);
+      recordHumanFoodCheck(res.food, activePet, 'AI ANALYSIS');
+      navigation.navigate('HumanFoodResult', {
+        itemType: 'human_food',
+        itemId: res.food.id,
+        source: 'AI ANALYSIS',
+        aiFood: res.food,
+      });
+    } finally {
+      setAiSearching(false);
+    }
+  };
+
+  const handleSearchSubmit = () => {
+    const q = query.trim();
+    if (q.length < 2) return;
+    if (filtered.length === 0) {
+      runAiSearch(q);
+      return;
+    }
+    // Count submitted searches against the 5-search free quota.
+    if (!ensureSearchQuota()) return;
+    consumeSearchQuery();
+  };
+
   const handleOpenEntry = (entry: UnifiedEntry) => {
     if (entry.itemType === 'human_food') {
-      const food = HUMAN_FOODS.find((f) => f.id === entry.id);
-      if (food) recordHumanFoodCheck(food, activePet, 'LOCAL REFERENCE');
+      const food =
+        entry.aiFood ?? HUMAN_FOODS.find((f) => f.id === entry.id);
+      if (food) {
+        recordHumanFoodCheck(
+          food,
+          activePet,
+          entry.aiFood ? 'AI ANALYSIS' : 'LOCAL REFERENCE'
+        );
+      }
     } else {
       const ing = PET_INGREDIENTS.find((i) => i.id === entry.id);
       if (ing) recordPetIngredientCheck(ing, activePet);
@@ -149,7 +256,8 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
     navigation.navigate('HumanFoodResult', {
       itemType: entry.itemType,
       itemId: entry.id,
-      source: 'LOCAL REFERENCE',
+      source: entry.aiFood ? 'AI ANALYSIS' : 'LOCAL REFERENCE',
+      aiFood: entry.aiFood,
     });
   };
 
@@ -161,6 +269,12 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
     navigation.navigate('OnboardingPetSpecies', { mode: 'add' });
   };
 
+  const verdictLabel = (v: Verdict) => {
+    if (v === 'avoid') return t('verdictAvoid');
+    if (v === 'caution') return t('verdictCaution');
+    return t('verdictSafe');
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView
@@ -169,7 +283,7 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
-          <Text style={styles.title}>Search</Text>
+          <Text style={styles.title}>{t('searchTitle')}</Text>
           <Pressable
             onPress={() => setSwitcherOpen(true)}
             style={styles.petPill}
@@ -184,15 +298,31 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
           </Pressable>
         </View>
 
+        {!isPro && (
+          <Pressable
+            onPress={() => navigation.navigate('Paywall')}
+            style={styles.quotaBanner}
+          >
+            <Ionicons name="search" size={14} color={COLORS.primaryDark} />
+            <Text style={styles.quotaText}>
+              {t('freeSearchesLeft', {
+                left: remainingSearches,
+                total: FREE_SEARCH_LIMIT,
+              })}
+            </Text>
+          </Pressable>
+        )}
+
         <View style={styles.searchBox}>
           <Ionicons name="search-outline" size={20} color={COLORS.textMuted} />
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder="Search foods or ingredients..."
+            placeholder={t('searchPlaceholder')}
             placeholderTextColor={COLORS.textMuted}
             style={styles.searchInput}
             returnKeyType="search"
+            onSubmitEditing={handleSearchSubmit}
           />
           {query.length > 0 && (
             <Pressable onPress={() => setQuery('')}>
@@ -216,10 +346,7 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
               <Pressable
                 key={chip.key}
                 onPress={() => setFilter(chip.key)}
-                style={[
-                  styles.filterChip,
-                  active && styles.filterChipActive,
-                ]}
+                style={[styles.filterChip, active && styles.filterChipActive]}
               >
                 <Text
                   style={[
@@ -234,6 +361,41 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
           })}
         </ScrollView>
 
+        {/* AI Search Card when query is typed */}
+        {query.trim().length >= 2 && (
+          <Pressable
+            onPress={() => runAiSearch(query)}
+            disabled={aiSearching}
+            style={({ pressed }) => [
+              styles.aiCard,
+              pressed && { opacity: 0.9 },
+            ]}
+          >
+            <View style={styles.aiIconCircle}>
+              {aiSearching ? (
+                <ActivityIndicator size="small" color={COLORS.white} />
+              ) : (
+                <Ionicons name="sparkles" size={18} color={COLORS.white} />
+              )}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.aiTitle}>
+                {aiSearching
+                  ? t('analyzingSearch', { query: query.trim() })
+                  : t('askAiTitle', { query: query.trim() })}
+              </Text>
+              <Text style={styles.aiSub}>{t('askAiSub')}</Text>
+            </View>
+            {!aiSearching && (
+              <Ionicons
+                name="arrow-forward"
+                size={18}
+                color={COLORS.primaryDark}
+              />
+            )}
+          </Pressable>
+        )}
+
         {/* 2-Column Category Grid */}
         <View style={styles.catGrid}>
           {BROWSE_CATEGORIES.map((cat) => {
@@ -244,18 +406,12 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
                 onPress={() =>
                   setSelectedCategory((prev) => (prev === cat ? null : cat))
                 }
-                style={[
-                  styles.catCard,
-                  active && styles.catCardActive,
-                ]}
+                style={[styles.catCard, active && styles.catCardActive]}
               >
                 <Text
-                  style={[
-                    styles.catText,
-                    active && styles.catTextActive,
-                  ]}
+                  style={[styles.catText, active && styles.catTextActive]}
                 >
-                  {cat}
+                  {categoryLabel(cat)}
                 </Text>
                 {active && (
                   <Ionicons
@@ -271,10 +427,8 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
 
         {filtered.length === 0 ? (
           <View style={styles.emptyCard}>
-            <Text style={styles.emptyTitle}>No matches found</Text>
-            <Text style={styles.emptySub}>
-              Try another keyword or clear your active filter.
-            </Text>
+            <Text style={styles.emptyTitle}>{t('noMatchesTitle')}</Text>
+            <Text style={styles.emptySub}>{t('noMatchesSub')}</Text>
             <Pressable
               onPress={() => {
                 setQuery('');
@@ -283,7 +437,7 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
               }}
               style={styles.resetBtn}
             >
-              <Text style={styles.resetText}>Reset Filters</Text>
+              <Text style={styles.resetText}>{t('resetFilters')}</Text>
             </Pressable>
           </View>
         ) : (
@@ -304,13 +458,10 @@ export const SearchScreen: React.FC<Props> = ({ navigation, route }) => {
                     <Text style={styles.resultSub}>{entry.subtitle}</Text>
                   </View>
                   <View
-                    style={[
-                      styles.verdictPill,
-                      { backgroundColor: meta.bg },
-                    ]}
+                    style={[styles.verdictPill, { backgroundColor: meta.bg }]}
                   >
                     <Text style={[styles.verdictText, { color: meta.text }]}>
-                      {meta.badge}
+                      {verdictLabel(entry.verdict)}
                     </Text>
                   </View>
                 </Pressable>
@@ -346,7 +497,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 14,
+    marginBottom: 10,
   },
   title: {
     fontSize: 28,
@@ -375,6 +526,24 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.text,
   },
+  quotaBanner: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 1,
+    borderColor: COLORS.primaryRing,
+    borderRadius: RADII.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    marginBottom: 12,
+  },
+  quotaText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.primaryDark,
+  },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -395,7 +564,7 @@ const styles = StyleSheet.create({
   filterRow: {
     gap: 8,
     paddingRight: 16,
-    marginBottom: 16,
+    marginBottom: 14,
   },
   filterChip: {
     backgroundColor: COLORS.white,
@@ -416,6 +585,35 @@ const styles = StyleSheet.create({
   },
   filterTextActive: {
     color: COLORS.white,
+  },
+  aiCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 1.5,
+    borderColor: COLORS.primaryRing,
+    borderRadius: RADII.card,
+    padding: 14,
+    marginBottom: 14,
+  },
+  aiIconCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aiTitle: {
+    fontSize: 14.5,
+    fontWeight: '800',
+    color: COLORS.primaryDark,
+  },
+  aiSub: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginTop: 2,
   },
   catGrid: {
     flexDirection: 'row',

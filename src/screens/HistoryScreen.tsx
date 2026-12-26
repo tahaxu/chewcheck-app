@@ -13,7 +13,7 @@ import { CompositeScreenProps } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { MainTabParamList, RootStackParamList } from '../navigation/types';
-import { formatRelativeTime, useApp } from '../context/AppContext';
+import { formatRelativeTime, useApp, useI18n } from '../context/AppContext';
 import { COLORS, RADII, SHADOWS, VERDICT_META } from '../theme/theme';
 
 type Props = CompositeScreenProps<
@@ -23,16 +23,17 @@ type Props = CompositeScreenProps<
 
 type HistoryFilter = 'all' | 'human_food' | 'pet_label' | 'favorites';
 
-const FILTERS: { key: HistoryFilter; label: string }[] = [
-  { key: 'all', label: 'All' },
-  { key: 'human_food', label: 'Human Foods' },
-  { key: 'pet_label', label: 'Pet Labels' },
-  { key: 'favorites', label: 'Favorites' },
-];
-
 export const HistoryScreen: React.FC<Props> = ({ navigation }) => {
   const { history, isFavorite, removeHistoryItem, clearHistory } = useApp();
+  const { t } = useI18n();
   const [filter, setFilter] = useState<HistoryFilter>('all');
+
+  const FILTERS: { key: HistoryFilter; label: string }[] = [
+    { key: 'all', label: t('filterAll') },
+    { key: 'human_food', label: t('filterHumanFoods') },
+    { key: 'pet_label', label: t('filterPetLabels') },
+    { key: 'favorites', label: t('filterFavorites') },
+  ];
 
   const items = useMemo(() => {
     return history.filter((item) => {
@@ -47,14 +48,10 @@ export const HistoryScreen: React.FC<Props> = ({ navigation }) => {
 
   const handleClearAll = () => {
     if (history.length === 0) return;
-    Alert.alert(
-      'Clear History',
-      'Remove all saved checks from this device?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Clear All', style: 'destructive', onPress: clearHistory },
-      ]
-    );
+    Alert.alert(t('clearHistoryTitle'), t('clearHistoryBody'), [
+      { text: t('cancel'), style: 'cancel' },
+      { text: t('clear'), style: 'destructive', onPress: clearHistory },
+    ]);
   };
 
   return (
@@ -64,10 +61,10 @@ export const HistoryScreen: React.FC<Props> = ({ navigation }) => {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
-          <Text style={styles.title}>History</Text>
+          <Text style={styles.title}>{t('historyTitle')}</Text>
           {history.length > 0 && (
             <Pressable onPress={handleClearAll}>
-              <Text style={styles.clearText}>Clear</Text>
+              <Text style={styles.clearText}>{t('clear')}</Text>
             </Pressable>
           )}
         </View>
@@ -85,9 +82,7 @@ export const HistoryScreen: React.FC<Props> = ({ navigation }) => {
                 onPress={() => setFilter(f.key)}
                 style={[styles.chip, active && styles.chipActive]}
               >
-                <Text
-                  style={[styles.chipText, active && styles.chipTextActive]}
-                >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>
                   {f.label}
                 </Text>
               </Pressable>
@@ -100,19 +95,17 @@ export const HistoryScreen: React.FC<Props> = ({ navigation }) => {
             <Ionicons name="time-outline" size={32} color={COLORS.textMuted} />
             <Text style={styles.emptyTitle}>
               {filter === 'favorites'
-                ? 'No favorites saved yet'
-                : 'No checks yet'}
+                ? t('noFavoritesTitle')
+                : t('noHistoryTitle')}
             </Text>
             <Text style={styles.emptySub}>
-              {filter === 'favorites'
-                ? 'Tap the heart icon on any food or label result to bookmark it.'
-                : 'Start checking human foods or scanning pet food labels to build your history.'}
+              {filter === 'favorites' ? t('noFavoritesSub') : t('noHistorySub')}
             </Text>
             <Pressable
               onPress={() => navigation.navigate('Scan', { mode: 'human' })}
               style={styles.emptyBtn}
             >
-              <Text style={styles.emptyBtnText}>Start a Check</Text>
+              <Text style={styles.emptyBtnText}>{t('startACheck')}</Text>
             </Pressable>
           </View>
         ) : (
@@ -120,6 +113,15 @@ export const HistoryScreen: React.FC<Props> = ({ navigation }) => {
             {items.map((item) => {
               const meta = VERDICT_META[item.verdict];
               const fav = isFavorite(item.kind, item.itemId);
+              const badgeText =
+                item.kind === 'pet_label' && item.score !== undefined
+                  ? `${item.score}/100`
+                  : item.verdict === 'avoid'
+                  ? t('verdictAvoid')
+                  : item.verdict === 'caution'
+                  ? t('verdictCaution')
+                  : t('verdictSafe');
+
               return (
                 <Pressable
                   key={item.id}
@@ -136,9 +138,13 @@ export const HistoryScreen: React.FC<Props> = ({ navigation }) => {
                             : 'human_food',
                         itemId: item.itemId,
                         source:
-                          item.source === 'QUICK CHECK'
+                          item.source === 'AI ANALYSIS'
+                            ? 'AI ANALYSIS'
+                            : item.source === 'QUICK CHECK'
                             ? 'QUICK CHECK'
                             : 'LOCAL REFERENCE',
+                        photoUri: item.photoUri,
+                        aiFood: item.aiFood,
                       });
                     }
                   }}
@@ -167,15 +173,12 @@ export const HistoryScreen: React.FC<Props> = ({ navigation }) => {
                   </View>
                   <View style={[styles.badge, { backgroundColor: meta.bg }]}>
                     <Text style={[styles.badgeText, { color: meta.text }]}>
-                      {item.kind === 'pet_label' && item.score !== undefined
-                        ? `${item.score}/100`
-                        : meta.badge}
+                      {badgeText}
                     </Text>
                   </View>
                   <Pressable
                     onPress={() => removeHistoryItem(item.id)}
                     hitSlop={8}
-                    accessibilityLabel="Delete entry"
                   >
                     <Ionicons
                       name="trash-outline"
@@ -194,10 +197,7 @@ export const HistoryScreen: React.FC<Props> = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-  },
+  safe: { flex: 1, backgroundColor: COLORS.bg },
   scrollContent: {
     paddingHorizontal: 20,
     paddingTop: 10,
@@ -215,16 +215,8 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     letterSpacing: -0.6,
   },
-  clearText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.avoid,
-  },
-  filterRow: {
-    gap: 8,
-    paddingRight: 16,
-    marginBottom: 16,
-  },
+  clearText: { fontSize: 14, fontWeight: '700', color: COLORS.avoid },
+  filterRow: { gap: 8, paddingRight: 16, marginBottom: 16 },
   chip: {
     backgroundColor: COLORS.white,
     borderWidth: 1,
@@ -233,21 +225,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 8,
   },
-  chipActive: {
-    backgroundColor: COLORS.dark,
-    borderColor: COLORS.dark,
-  },
-  chipText: {
-    fontSize: 13.5,
-    fontWeight: '600',
-    color: COLORS.text,
-  },
-  chipTextActive: {
-    color: COLORS.white,
-  },
-  list: {
-    gap: 10,
-  },
+  chipActive: { backgroundColor: COLORS.dark, borderColor: COLORS.dark },
+  chipText: { fontSize: 13.5, fontWeight: '600', color: COLORS.text },
+  chipTextActive: { color: COLORS.white },
+  list: { gap: 10 },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -267,37 +248,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emoji: {
-    fontSize: 19,
-  },
-  body: {
-    flex: 1,
-  },
-  nameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  name: {
-    fontSize: 14.5,
-    fontWeight: '700',
-    color: COLORS.text,
-    flexShrink: 1,
-  },
-  meta: {
-    fontSize: 12.5,
-    color: COLORS.textSecondary,
-    marginTop: 2,
-  },
-  badge: {
-    borderRadius: RADII.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  badgeText: {
-    fontSize: 11,
-    fontWeight: '800',
-  },
+  emoji: { fontSize: 19 },
+  body: { flex: 1 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  name: { fontSize: 14.5, fontWeight: '700', color: COLORS.text, flexShrink: 1 },
+  meta: { fontSize: 12.5, color: COLORS.textSecondary, marginTop: 2 },
+  badge: { borderRadius: RADII.pill, paddingHorizontal: 10, paddingVertical: 4 },
+  badgeText: { fontSize: 11, fontWeight: '800' },
   emptyCard: {
     backgroundColor: COLORS.white,
     borderWidth: 1,
@@ -308,12 +265,7 @@ const styles = StyleSheet.create({
     gap: 8,
     marginTop: 12,
   },
-  emptyTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: COLORS.text,
-    marginTop: 4,
-  },
+  emptyTitle: { fontSize: 16, fontWeight: '700', color: COLORS.text, marginTop: 4 },
   emptySub: {
     fontSize: 13.5,
     lineHeight: 20,
@@ -327,9 +279,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 11,
   },
-  emptyBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: COLORS.white,
-  },
+  emptyBtnText: { fontSize: 14, fontWeight: '700', color: COLORS.white },
 });

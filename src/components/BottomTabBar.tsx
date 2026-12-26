@@ -9,24 +9,24 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useI18n } from '../context/AppContext';
 import { COLORS, SHADOWS } from '../theme/theme';
 
 interface BottomTabBarCustomProps extends BottomTabBarProps {
   onPressScan: () => void;
 }
 
-const TAB_CONFIG: Record<
+const TAB_ICONS: Record<
   string,
   {
-    label: string;
     icon: keyof typeof Ionicons.glyphMap;
     activeIcon: keyof typeof Ionicons.glyphMap;
   }
 > = {
-  Home: { label: 'Home', icon: 'home-outline', activeIcon: 'home' },
-  Search: { label: 'Search', icon: 'search-outline', activeIcon: 'search' },
-  History: { label: 'History', icon: 'time-outline', activeIcon: 'time' },
-  Pets: { label: 'Pets', icon: 'people-outline', activeIcon: 'people' },
+  Home: { icon: 'home-outline', activeIcon: 'home' },
+  Search: { icon: 'search-outline', activeIcon: 'search' },
+  History: { icon: 'time-outline', activeIcon: 'time' },
+  Pets: { icon: 'people-outline', activeIcon: 'people' },
 };
 
 export const BottomTabBar: React.FC<BottomTabBarCustomProps> = ({
@@ -35,17 +35,26 @@ export const BottomTabBar: React.FC<BottomTabBarCustomProps> = ({
   onPressScan,
 }) => {
   const insets = useSafeAreaInsets();
+  const { t } = useI18n();
   const bottomPad = Math.max(insets.bottom, Platform.OS === 'ios' ? 16 : 10);
+
+  const labelFor = (name: string) => {
+    if (name === 'Home') return t('tabHome');
+    if (name === 'Search') return t('tabSearch');
+    if (name === 'History') return t('tabHistory');
+    if (name === 'Pets') return t('tabPets');
+    return name;
+  };
 
   const renderTab = (routeIndex: number) => {
     const route = state.routes[routeIndex];
     if (!route) return null;
     const focused = state.index === routeIndex;
-    const cfg = TAB_CONFIG[route.name] ?? {
-      label: route.name,
+    const icons = TAB_ICONS[route.name] ?? {
       icon: 'ellipse-outline',
       activeIcon: 'ellipse',
     };
+    const label = labelFor(route.name);
 
     const onPress = () => {
       const event = navigation.emit({
@@ -65,10 +74,10 @@ export const BottomTabBar: React.FC<BottomTabBarCustomProps> = ({
         style={styles.tabItem}
         accessibilityRole="button"
         accessibilityState={focused ? { selected: true } : {}}
-        accessibilityLabel={cfg.label}
+        accessibilityLabel={label}
       >
         <Ionicons
-          name={focused ? cfg.activeIcon : cfg.icon}
+          name={focused ? icons.activeIcon : icons.icon}
           size={22}
           color={focused ? COLORS.primary : COLORS.textMuted}
         />
@@ -78,7 +87,7 @@ export const BottomTabBar: React.FC<BottomTabBarCustomProps> = ({
             focused ? styles.tabLabelActive : styles.tabLabelInactive,
           ]}
         >
-          {cfg.label}
+          {label}
         </Text>
       </Pressable>
     );
