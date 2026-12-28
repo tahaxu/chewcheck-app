@@ -99,7 +99,7 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
   // Detect free trial from store metadata when annual package is loaded.
   const hasAnnualTrial = annualPkg
     ? annualPkg.product.introPrice?.price === 0
-    : true;
+    : !liveRC;
 
   const closePaywall = () => {
     if (fromOnboarding) {
@@ -209,11 +209,15 @@ export const PaywallScreen: React.FC<Props> = ({ navigation, route }) => {
         }
 
         activatePro(result.plan, false);
+        const matchedPkg =
+          result.plan === 'yearly'
+            ? annualPkg ?? targetPkg
+            : weeklyPkg ?? targetPkg;
         const purchasedTrial =
           result.plan === 'yearly' &&
-          targetPkg.product.introPrice?.price === 0;
+          matchedPkg.product.introPrice?.price === 0;
         const confirmedPrice =
-          targetPkg.product.priceString ||
+          matchedPkg.product.priceString ||
           (result.plan === 'yearly' ? yearlyPrice : weeklyPrice);
         if (purchasedTrial) {
           scheduleYearlyReminder();

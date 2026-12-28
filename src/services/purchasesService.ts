@@ -11,7 +11,7 @@ import Purchases, {
 import { ProPlan } from '../types/chewcheck';
 import { openExternalUrl } from '../constants/legal';
 
-export const PRO_ENTITLEMENT_ID = 'pro';
+export const PRO_ENTITLEMENT_ID = 'chewcheck_pro';
 export const ANNUAL_PACKAGE_ID = '$rc_annual';
 export const WEEKLY_PACKAGE_ID = '$rc_weekly';
 
@@ -85,7 +85,7 @@ export async function ensureRevenueCatConfigured(): Promise<boolean> {
 }
 
 /**
- * Finds the active Pro entitlement safely even if renamed in RevenueCat dashboard.
+ * Finds the active chewcheck_pro entitlement strictly (exact match, then case-insensitive fallback).
  */
 export function getActiveProEntitlement(
   info: CustomerInfo | null | undefined
@@ -96,15 +96,11 @@ export function getActiveProEntitlement(
   const exact = active[PRO_ENTITLEMENT_ID];
   if (exact && exact.isActive !== false) return exact;
 
-  const entries = Object.entries(active);
-  const byName = entries.find(([key, ent]) => {
-    const k = key.toLowerCase();
-    return (k.includes('pro') || k.includes('premium')) && ent?.isActive !== false;
-  });
-  if (byName) return byName[1];
-
-  const anyActive = entries.find(([, ent]) => ent?.isActive);
-  return anyActive ? anyActive[1] : null;
+  const targetLower = PRO_ENTITLEMENT_ID.toLowerCase();
+  const caseInsensitive = Object.entries(active).find(
+    ([key, ent]) => key.toLowerCase() === targetLower && ent?.isActive !== false
+  );
+  return caseInsensitive ? caseInsensitive[1] : null;
 }
 
 export function hasActiveProEntitlement(
@@ -263,6 +259,9 @@ export async function purchasePackageSafe(
 
     // StoreKit/RevenueCat can occasionally lag a moment before reflecting the active entitlement.
     if (!isPro) {
+      if (typeof Purchases.invalidateCustomerInfoCache === 'function') {
+        await Purchases.invalidateCustomerInfoCache().catch(() => undefined);
+      }
       const refreshed = await getCustomerInfoSafe();
       if (refreshed) {
         finalInfo = refreshed;

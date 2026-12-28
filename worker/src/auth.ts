@@ -12,7 +12,7 @@ export type AuthOutcome =
  * 2. Set `REQUIRE_REVENUECAT = "true"` in `wrangler.toml`
  * 3. Send the RevenueCat anonymous/app user ID from the app (e.g. `X-RC-App-User-Id`)
  * 4. Verify `GET https://api.revenuecat.com/v1/subscribers/${encodeURIComponent(appUserId)}`
- *    with `Authorization: Bearer ${env.REVENUECAT_SECRET_API_KEY}` and check active entitlement `pro`.
+ *    with `Authorization: Bearer ${env.REVENUECAT_SECRET_API_KEY}` and check active entitlement `chewcheck_pro`.
  */
 export async function authorizeRequest(
   request: Request,
